@@ -14,11 +14,14 @@ import {
   increment,
   runTransaction,
   setDoc,
+  limit,
 } from "firebase/firestore";
+import { SchoolActivityQuestionSchema } from "@takween/contracts";
 import type {
   SchoolActivity,
   SchoolActivityKind,
   SchoolActivityStatus,
+  SchoolActivityQuestion,
 } from "@takween/contracts";
 import { ArrowRight, CalendarDays, Send } from "lucide-react";
 
@@ -26,6 +29,7 @@ import { useStaffActor } from "@/components/staff/staff-actor-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/firebase";
+import { ActivityQuestionBuilder, validateActivityQuestions } from "../activity-question-builder";
 
 const STATUS_LABELS: Record<SchoolActivityStatus, string> = {
   DRAFT: "مسودة",
@@ -248,6 +252,10 @@ export default function StaffActivityDetailsPage() {
   const { actor } = useStaffActor();
 
   const [activity, setActivity] = useState<SchoolActivity | null>(null);
+  const [questions, setQuestions] = useState<SchoolActivityQuestion[]>([]);
+  const [questionsInvalid, setQuestionsInvalid] = useState(false);
+  const [savingQuestions, setSavingQuestions] = useState(false);
+  const [questionsDirty, setQuestionsDirty] = useState(false);
 
   const [registrations, setRegistrations] = useState<ActivityRegistrationRow[]>(
     [],
@@ -338,6 +346,13 @@ export default function StaffActivityDetailsPage() {
         }
 
         setActivity(row);
+        const parsedQuestions = Array.isArray(row.questions ?? [])
+          ? (row.questions ?? []).map((question) => SchoolActivityQuestionSchema.safeParse(question))
+          : [];
+        const invalidQuestions = !Array.isArray(row.questions ?? []) || parsedQuestions.some((result) => !result.success);
+        setQuestionsInvalid(invalidQuestions);
+        setQuestions(parsedQuestions.flatMap((result) => result.success ? [result.data] : []));
+        setQuestionsDirty(false);
 
         const registrationsSnap = await getDocs(
           query(
@@ -636,6 +651,38 @@ export default function StaffActivityDetailsPage() {
     }
   }
 
+  async function saveQuestions() {
+    if (!activity || questionsInvalid || savingQuestions) return;
+    setError("");
+    setSavingQuestions(true);
+    try {
+      const validQuestions = validateActivityQuestions(questions);
+      const existing = await getDocs(query(
+        collection(db, "orgs", actor.orgId, "schoolActivityRegistrations"),
+        where("activityId", "==", activity.id), limit(1),
+      ));
+      if (!existing.empty) throw new Error("لا يمكن تعديل الأسئلة بعد وجود تسجيلات للنشاط.");
+      const ref = doc(db, "orgs", actor.orgId, "schoolActivities", activity.id);
+      const now = Date.now();
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists()) throw new Error("لم يتم العثور على النشاط.");
+        const current = snapshot.data();
+        if (current.status !== "DRAFT" || current.registrationMode !== "GUARDIAN_REGISTRATION" || current.orgId !== actor.orgId || current.schoolId !== activity.schoolId || !activitySchoolIds.has(current.schoolId)) throw new Error("لا يمكن تعديل أسئلة هذا النشاط الآن.");
+        if ((current.registeredCount ?? 0) > 0 || (current.confirmedCount ?? 0) > 0 || (current.waitlistedCount ?? 0) > 0) throw new Error("لا يمكن تعديل الأسئلة بعد وجود تسجيلات للنشاط.");
+        if (JSON.stringify(current.questions ?? []) !== JSON.stringify(activity.questions ?? [])) throw new Error("تغيرت الأسئلة في جلسة أخرى. أعد تحميل الصفحة قبل الحفظ.");
+        transaction.update(ref, { questions: validQuestions, updatedAt: now });
+      });
+      setQuestions(validQuestions);
+      setQuestionsDirty(false);
+      setActivity((current) => current ? { ...current, questions: validQuestions, updatedAt: now } : current);
+    } catch (error) {
+      setError(getErrorMessage(error));
+    } finally {
+      setSavingQuestions(false);
+    }
+  }
+
   async function publishActivity() {
     if (!activity) return;
 
@@ -793,7 +840,7 @@ export default function StaffActivityDetailsPage() {
                   <Button
                     type="button"
                     onClick={() => void publishActivity()}
-                    disabled={publishing || changingStatus}
+                    disabled={publishing || changingStatus || savingQuestions || questionsDirty}
                   >
                     <Send className="size-4" />
                     {publishing ? "جاري النشر..." : "نشر النشاط"}
@@ -814,6 +861,12 @@ export default function StaffActivityDetailsPage() {
               </div>
             </CardContent>
           </Card>
+
+          {activity.registrationMode === "GUARDIAN_REGISTRATION" && <>
+            {questionsInvalid && <p className="text-sm text-destructive">تعذر قراءة أسئلة التسجيل المحفوظة؛ يجب مراجعة بيانات النشاط قبل تعديلها.</p>}
+            <ActivityQuestionBuilder questions={questions} onChange={(next) => { setQuestions(next); setQuestionsDirty(true); }} disabled={activity.status !== "DRAFT" || registrations.length > 0 || questionsInvalid || savingQuestions || publishing} />
+            {activity.status === "DRAFT" && !questionsInvalid && <div className="flex items-center justify-end gap-3">{questionsDirty && <span className="text-sm text-muted-foreground">احفظ التغييرات قبل النشر.</span>}<Button type="button" disabled={savingQuestions || publishing || registrations.length > 0 || !questionsDirty} onClick={() => void saveQuestions()}>{savingQuestions ? "جاري حفظ الأسئلة..." : "حفظ الأسئلة"}</Button></div>}
+          </>}
 
           <div className="grid gap-4 md:grid-cols-4">
             <Card>

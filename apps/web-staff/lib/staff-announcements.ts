@@ -11,8 +11,8 @@ type SchoolOption = { id: string; name: string };
 export type AnnouncementAudienceOptions = {
   grades: Array<{ id: string; name: string }>;
   classes: Array<{ id: string; label: string; gradeId: string }>;
-  students: Array<{ id: string; name: string; classId: string; gradeId: string }>;
-  nextCursor: string | null;
+  students: Array<{ id: string; name: string; classId: string; gradeId: string; schoolId: string; academicYearId: string }>;
+  nextCursor: { schoolIndex: number; after: string } | null;
 };
 
 export type SchoolAnnouncementDraftInput = {
@@ -86,6 +86,8 @@ export async function listSchoolAnnouncements(params: {
 export async function getAnnouncementAudienceOptions(params: {
   orgId: string;
   schoolIds: string[];
+  cursor?: { schoolIndex: number; after: string } | null;
+  selectedStudentIds?: string[];
 }): Promise<AnnouncementAudienceOptions> {
   const response = await call<Partial<AnnouncementAudienceOptions>>({
     action: "audienceOptions",
@@ -95,7 +97,7 @@ export async function getAnnouncementAudienceOptions(params: {
     grades: Array.isArray(response.grades) ? response.grades : [],
     classes: Array.isArray(response.classes) ? response.classes : [],
     students: Array.isArray(response.students) ? response.students : [],
-    nextCursor: typeof response.nextCursor === "string" ? response.nextCursor : null,
+    nextCursor: response.nextCursor && typeof response.nextCursor.schoolIndex === "number" && typeof response.nextCursor.after === "string" ? response.nextCursor : null,
   };
 }
 

@@ -19,6 +19,7 @@ export { updateStaffChatGroupOverrides } from "./staff-chat/update-staff-chat-gr
 export { createVirtualClassSessionWithMeet } from "./virtual-classes/create-virtual-class-session-with-meet";
 export { importGoogleMeetAttendance } from "./virtual-classes/import-google-meet-attendance";
 export { registerStudentInActivity } from "./activities/register-student-in-activity";
+export { getMyGuardianActivities } from "./activities/get-my-guardian-activities";
 export { createUrgentStudentRequest } from "./messaging/create-urgent-student-request";
 export { createStudentFeeCharge } from "./guardian-finance/create-student-fee-charge";
 export { createGuardianPaymentDraft } from "./guardian-finance/create-guardian-payment-draft";
@@ -111,6 +112,9 @@ export { staffHomework } from "./guardian/staff-homework";
 export { staffSchoolAnnouncements } from "./announcements/staff-school-announcements";
 export { staffAnnouncementFiles, cleanupAnnouncementUploads } from "./announcements/staff-announcement-files";
 export { getMyGuardianAnnouncements } from "./announcements/get-my-guardian-announcements";
+export { markGuardianAnnouncementRead } from "./announcements/mark-guardian-announcement-read";
+export { getStaffAnnouncementReadStatistics } from "./announcements/staff-announcement-read-statistics";
+export { getMyGuardianAnnouncementFile } from "./announcements/get-my-guardian-announcement-file";
 export { processSchoolAnnouncementNotifications } from "./announcements/process-announcement-notifications";
 export {
   archiveStaffPortfolioItem,

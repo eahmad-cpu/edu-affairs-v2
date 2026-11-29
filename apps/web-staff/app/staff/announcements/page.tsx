@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   FileText,
@@ -21,6 +21,8 @@ import { useStaffActor } from "@/components/staff/staff-actor-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AnnouncementFiles } from "./announcement-files";
+import { AnnouncementStudentSelector } from "./announcement-student-selector";
+import { AnnouncementReadStatistics } from "./announcement-read-statistics";
 import {
   archiveSchoolAnnouncement,
   createSchoolAnnouncement,
@@ -117,8 +119,16 @@ export default function StaffAnnouncementsPage() {
     grades: [], classes: [], students: [], nextCursor: null,
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [statisticsItem, setStatisticsItem] = useState<SchoolAnnouncement | null>(null);
+  const [studentSearch, setStudentSearch] = useState("");
+  const [studentGrade, setStudentGrade] = useState("");
+  const [studentClass, setStudentClass] = useState("");
+  const [loadingAudience, setLoadingAudience] = useState(false);
+  const selectedStudentIdsRef = useRef<string[]>([]);
+  const audienceRequestRef = useRef(0);
   const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState<SchoolAnnouncementDraftInput>(emptyDraft);
+  selectedStudentIdsRef.current = draft.audience.studentIds;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -145,21 +155,6 @@ export default function StaffAnnouncementsPage() {
     }
   }, [actor.orgId, isPlatformOwner, schoolId, status]);
 
-  const loadAudienceOptions = useCallback(async () => {
-    if (!isPlatformOwner || targetSchoolIds.length === 0) {
-      setAudienceOptions({ grades: [], classes: [], students: [], nextCursor: null });
-      return;
-    }
-    try {
-      setAudienceOptions(await getAnnouncementAudienceOptions({
-        orgId: actor.orgId,
-        schoolIds: targetSchoolIds,
-      }));
-    } catch (nextError) {
-      setError(nextError);
-    }
-  }, [actor.orgId, isPlatformOwner, targetSchoolIds]);
-
   useEffect(() => {
     let active = true;
     async function loadSchools() {
@@ -181,12 +176,25 @@ export default function StaffAnnouncementsPage() {
   }, [actor.orgId, isPlatformOwner]);
 
   useEffect(() => { void loadAnnouncements(); }, [loadAnnouncements]);
-  useEffect(() => { void loadAudienceOptions(); }, [loadAudienceOptions]);
+  useEffect(() => {
+    const requestId = ++audienceRequestRef.current;
+    setAudienceOptions({ grades: [], classes: [], students: [], nextCursor: null });
+    setStudentGrade("");
+    setStudentClass("");
+    if (!isPlatformOwner || !targetSchoolIds.length) { setLoadingAudience(false); return; }
+    setLoadingAudience(true);
+    void getAnnouncementAudienceOptions({ orgId: actor.orgId, schoolIds: targetSchoolIds, selectedStudentIds: selectedStudentIdsRef.current })
+      .then((options) => { if (audienceRequestRef.current === requestId) setAudienceOptions(options); })
+      .catch((nextError) => { if (audienceRequestRef.current === requestId) setError(nextError); })
+      .finally(() => { if (audienceRequestRef.current === requestId) setLoadingAudience(false); });
+    return () => { audienceRequestRef.current++; };
+  }, [actor.orgId, isPlatformOwner, targetSchoolIds, selectedId]);
 
   function beginNew() {
     setSelectedId(null);
     setDraft(emptyDraft());
     setTargetSchoolIds([]);
+    setStudentSearch("");
   }
 
   function beginEdit(item: SchoolAnnouncement) {
@@ -254,11 +262,14 @@ export default function StaffAnnouncementsPage() {
   }
 
   async function loadMoreAudienceOptions() {
-    if (!targetSchoolIds.length || !audienceOptions.nextCursor) return;
+    if (!targetSchoolIds.length || !audienceOptions.nextCursor || loadingAudience) return;
+    const requestId = audienceRequestRef.current;
+    setLoadingAudience(true);
     try {
       const next = await getAnnouncementAudienceOptions({
-        orgId: actor.orgId, schoolIds: targetSchoolIds,
+        orgId: actor.orgId, schoolIds: targetSchoolIds, cursor: audienceOptions.nextCursor,
       });
+      if (requestId !== audienceRequestRef.current) return;
       setAudienceOptions((current) => ({
         grades: [...new Map([...current.grades, ...next.grades].map((item) => [item.id, item])).values()],
         classes: [...new Map([...current.classes, ...next.classes].map((item) => [item.id, item])).values()],
@@ -266,7 +277,9 @@ export default function StaffAnnouncementsPage() {
         nextCursor: next.nextCursor,
       }));
     } catch (nextError) {
-      setError(nextError);
+      if (requestId === audienceRequestRef.current) setError(nextError);
+    } finally {
+      if (requestId === audienceRequestRef.current) setLoadingAudience(false);
     }
   }
 
@@ -278,6 +291,7 @@ export default function StaffAnnouncementsPage() {
       </section>
 
       {error && !formOpen ? <div role="alert" className="rounded-xl border border-destructive/30 p-4 text-sm text-destructive">{errorMessage(error)}</div> : null}
+      {statisticsItem ? <AnnouncementReadStatistics orgId={actor.orgId} announcementId={statisticsItem.id} title={statisticsItem.title} onClose={() => setStatisticsItem(null)} /> : null}
 
       <Card><CardContent className="flex flex-col gap-3 pt-6 md:flex-row md:items-end"><label className="grid gap-2 text-sm md:min-w-64"><span>المدرسة</span><select value={schoolId} onChange={(event) => setSchoolId(event.target.value)} className="h-10 rounded-lg border bg-background px-3"><option value="">جميع المدارس</option>{schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}</select></label><label className="grid gap-2 text-sm md:min-w-48"><span>الحالة</span><select value={status} onChange={(event) => setStatus(event.target.value as SchoolAnnouncementStatus | "")} className="h-10 rounded-lg border bg-background px-3"><option value="">كل الحالات</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><Button type="button" variant="outline" onClick={() => void loadAnnouncements()} disabled={loading}>تحديث</Button></CardContent></Card>
 
@@ -322,7 +336,7 @@ export default function StaffAnnouncementsPage() {
         </Card>
         <Card><CardHeader><CardTitle>{selectedId ? "تعديل الإعلان" : "إعلان جديد"}</CardTitle></CardHeader><CardContent><div className="grid gap-4"><div className="grid gap-4 md:grid-cols-2"><label className="grid gap-2 text-sm"><span>العنوان</span><input value={draft.title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} className="h-10 rounded-lg border bg-background px-3" /></label><label className="grid gap-2 text-sm"><span>الأولوية</span><select value={draft.priority} onChange={(event) => setDraft((current) => ({ ...current, priority: event.target.value as SchoolAnnouncementPriority }))} className="h-10 rounded-lg border bg-background px-3">{Object.entries(priorityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div><label className="grid gap-2 text-sm"><span>المحتوى</span><textarea value={draft.content} onChange={(event) => setDraft((current) => ({ ...current, content: event.target.value }))} className="min-h-32 rounded-lg border bg-background p-3" /></label><div className="grid gap-4 md:grid-cols-2"><label className="grid gap-2 text-sm"><span>رابط صورة HTTPS (اختياري)</span><input type="url" value={draft.imageUrl ?? ""} onChange={(event) => setDraft((current) => ({ ...current, imageUrl: event.target.value }))} className="h-10 rounded-lg border bg-background px-3" /></label><div className="grid grid-cols-2 gap-3"><label className="grid gap-2 text-sm"><span>بداية الظهور</span><input type="datetime-local" value={inputDate(draft.publicationStartsAt)} onChange={(event) => setDraft((current) => ({ ...current, publicationStartsAt: dateValue(event.target.value) }))} className="h-10 rounded-lg border bg-background px-3" /></label><label className="grid gap-2 text-sm"><span>نهاية الظهور</span><input type="datetime-local" value={inputDate(draft.publicationEndsAt)} onChange={(event) => setDraft((current) => ({ ...current, publicationEndsAt: dateValue(event.target.value) }))} className="h-10 rounded-lg border bg-background px-3" /></label></div></div>
 
-        <section className="space-y-3 rounded-xl border p-4"><div><h2 className="font-semibold">الجمهور المستهدف</h2><p className="mt-1 text-xs text-muted-foreground">تُتحقق حدود المدرسة والأهداف المختارة على الخادم عند الحفظ والنشر.</p></div><div className="flex flex-wrap gap-2">{Object.entries(audienceLabels).map(([value, label]) => <Button key={value} type="button" size="sm" variant={draft.audience.scope === value ? "default" : "outline"} onClick={() => setDraft((current) => ({ ...current, audience: { scope: value as SchoolAnnouncementAudienceScope, gradeIds: [], classIds: [], studentIds: [] } }))}>{label}</Button>)}</div>{draft.audience.scope === "GRADES" ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{audienceOptions.grades.map((grade) => <label key={grade.id} className="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" checked={draft.audience.gradeIds.includes(grade.id)} onChange={() => setDraft((current) => ({ ...current, audience: { ...current.audience, gradeIds: toggle(current.audience.gradeIds, grade.id) } }))} />{grade.name}</label>)}</div> : null}{draft.audience.scope === "CLASSES" ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{audienceOptions.classes.map((classItem) => <label key={classItem.id} className="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" checked={draft.audience.classIds.includes(classItem.id)} onChange={() => setDraft((current) => ({ ...current, audience: { ...current.audience, classIds: toggle(current.audience.classIds, classItem.id) } }))} />{classItem.label}</label>)}</div> : null}{draft.audience.scope === "STUDENTS" ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{audienceOptions.students.map((student) => <label key={student.id} className="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" checked={draft.audience.studentIds.includes(student.id)} onChange={() => setDraft((current) => ({ ...current, audience: { ...current.audience, studentIds: toggle(current.audience.studentIds, student.id) } }))} />{student.name}</label>)}</div> : null}{audienceOptions.nextCursor ? <Button type="button" size="sm" variant="outline" onClick={() => void loadMoreAudienceOptions()}>تحميل المزيد من المستهدفين</Button> : null}</section>
+        <section className="space-y-3 rounded-xl border p-4"><div><h2 className="font-semibold">الجمهور المستهدف</h2><p className="mt-1 text-xs text-muted-foreground">تُتحقق حدود المدرسة والأهداف المختارة على الخادم عند الحفظ والنشر.</p></div><div className="flex flex-wrap gap-2">{Object.entries(audienceLabels).map(([value, label]) => <Button key={value} type="button" size="sm" variant={draft.audience.scope === value ? "default" : "outline"} onClick={() => setDraft((current) => ({ ...current, audience: { scope: value as SchoolAnnouncementAudienceScope, gradeIds: [], classIds: [], studentIds: [] } }))}>{label}</Button>)}</div>{draft.audience.scope === "GRADES" ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{audienceOptions.grades.map((grade) => <label key={grade.id} className="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" checked={draft.audience.gradeIds.includes(grade.id)} onChange={() => setDraft((current) => ({ ...current, audience: { ...current.audience, gradeIds: toggle(current.audience.gradeIds, grade.id) } }))} />{grade.name}</label>)}</div> : null}{draft.audience.scope === "CLASSES" ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{audienceOptions.classes.map((classItem) => <label key={classItem.id} className="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" checked={draft.audience.classIds.includes(classItem.id)} onChange={() => setDraft((current) => ({ ...current, audience: { ...current.audience, classIds: toggle(current.audience.classIds, classItem.id) } }))} />{classItem.label}</label>)}</div> : null}{draft.audience.scope === "STUDENTS" ? <AnnouncementStudentSelector students={audienceOptions.students} selectedIds={draft.audience.studentIds} schools={schools} selectedSchoolIds={targetSchoolIds} classes={actor.classes} grades={audienceOptions.grades} search={studentSearch} gradeId={studentGrade} classId={studentClass} loading={loadingAudience} hasMore={!!audienceOptions.nextCursor} onSearch={setStudentSearch} onGrade={(value) => { setStudentGrade(value); setStudentClass(""); }} onClass={setStudentClass} onToggle={(studentId) => setDraft((current) => ({ ...current, audience: { ...current.audience, studentIds: toggle(current.audience.studentIds, studentId) } }))} onMore={() => void loadMoreAudienceOptions()} /> : null}{draft.audience.scope !== "STUDENTS" && audienceOptions.nextCursor ? <Button type="button" size="sm" variant="outline" onClick={() => void loadMoreAudienceOptions()}>تحميل المزيد من المستهدفين</Button> : null}</section>
 
         {selected ? <AnnouncementFiles orgId={actor.orgId} announcement={selected} onChanged={loadAnnouncements} /> : <p className="text-sm text-muted-foreground">احفظ الإعلان مسودة أولاً لتتمكن من رفع الملفات.</p>}
         <section className="space-y-3 rounded-xl border p-4"><div className="flex items-center justify-between"><div><h2 className="font-semibold">روابط HTTPS السابقة</h2></div><Button type="button" size="sm" variant="outline" disabled={!!selected && selected.status !== "DRAFT"} onClick={() => setDraft((current) => ({ ...current, attachments: [...current.attachments, { title: "", url: "" }] }))}><Plus className="size-4" /> إضافة</Button></div>{draft.attachments.map((attachment, index) => <div key={index} className="grid gap-2 md:grid-cols-[1fr_2fr_auto]"><input placeholder="عنوان المرفق" value={attachment.title} onChange={(event) => setDraft((current) => ({ ...current, attachments: current.attachments.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item) }))} className="h-10 rounded-lg border bg-background px-3 text-sm" /><input type="url" placeholder="https://..." value={attachment.url} onChange={(event) => setDraft((current) => ({ ...current, attachments: current.attachments.map((item, itemIndex) => itemIndex === index ? { ...item, url: event.target.value } : item) }))} className="h-10 rounded-lg border bg-background px-3 text-sm" /><Button type="button" size="sm" variant="ghost" onClick={() => setDraft((current) => ({ ...current, attachments: current.attachments.filter((_, itemIndex) => itemIndex !== index) }))}>إزالة</Button></div>)}</section>
@@ -334,7 +348,7 @@ export default function StaffAnnouncementsPage() {
         </div>
       ) : null}
 
-      <section className="space-y-3"><h2 className="text-lg font-bold">الإعلانات</h2>{loading ? <Card><CardContent className="pt-6 text-sm text-muted-foreground"><Loader2 className="ml-2 inline size-4 animate-spin" /> جارٍ التحميل…</CardContent></Card> : null}{!loading && items.length === 0 ? <Card><CardContent className="pt-6 text-sm text-muted-foreground">لا توجد إعلانات ضمن هذا الفلتر.</CardContent></Card> : null}{items.map((item) => <Card key={item.id} className={selectedId === item.id ? "border-primary/50" : ""}><CardContent className="flex flex-col gap-4 pt-6 md:flex-row md:items-start md:justify-between"><div className="min-w-0 space-y-2"><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{item.title}</h3><span className="rounded-full bg-muted px-2 py-1 text-xs">{statusLabels[item.status]}</span><span className="rounded-full bg-primary/10 px-2 py-1 text-xs text-primary">{priorityLabels[item.priority]}</span></div><p className="whitespace-pre-wrap text-sm text-muted-foreground">{item.content}</p><p className="text-xs text-muted-foreground">{audienceLabels[item.audience.scope]} • آخر تحديث {formatDate(item.updatedAt)} • الظهور: {formatDate(item.publicationStartsAt)} — {formatDate(item.publicationEndsAt)}</p></div><Button type="button" size="sm" variant="outline" onClick={() => beginEdit(item)} disabled={item.status === "ARCHIVED"}><Pencil className="size-4" /> تعديل</Button></CardContent></Card>)}</section>
+      <section className="space-y-3"><h2 className="text-lg font-bold">الإعلانات</h2>{loading ? <Card><CardContent className="pt-6 text-sm text-muted-foreground"><Loader2 className="ml-2 inline size-4 animate-spin" /> جارٍ التحميل…</CardContent></Card> : null}{!loading && items.length === 0 ? <Card><CardContent className="pt-6 text-sm text-muted-foreground">لا توجد إعلانات ضمن هذا الفلتر.</CardContent></Card> : null}{items.map((item) => <Card key={item.id} className={selectedId === item.id ? "border-primary/50" : ""}><CardContent className="flex flex-col gap-4 pt-6 md:flex-row md:items-start md:justify-between"><div className="min-w-0 space-y-2"><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{item.title}</h3><span className="rounded-full bg-muted px-2 py-1 text-xs">{statusLabels[item.status]}</span><span className="rounded-full bg-primary/10 px-2 py-1 text-xs text-primary">{priorityLabels[item.priority]}</span></div><p className="whitespace-pre-wrap text-sm text-muted-foreground">{item.content}</p><p className="text-xs text-muted-foreground">{audienceLabels[item.audience.scope]} • آخر تحديث {formatDate(item.updatedAt)} • الظهور: {formatDate(item.publicationStartsAt)} — {formatDate(item.publicationEndsAt)}</p></div><Button type="button" size="sm" variant="outline" onClick={() => setStatisticsItem(item)}>إحصاءات القراءة</Button><Button type="button" size="sm" variant="outline" onClick={() => beginEdit(item)} disabled={item.status === "ARCHIVED"}><Pencil className="size-4" /> تعديل</Button></CardContent></Card>)}</section>
     </main>
   );
 }

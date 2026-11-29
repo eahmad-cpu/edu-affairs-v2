@@ -1,5 +1,7 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { assertGuardianStudentAccess } from "../guardian/guardian-student-access";
+import { parseActivityQuestions, validateActivityAnswers } from "./activity-registration-questions";
 
 const REGION = "me-central2";
 
@@ -8,6 +10,7 @@ type RegisterStudentInActivityInput = {
   activityId?: unknown;
   studentId?: unknown;
   guardianConsentAccepted?: unknown;
+  answers?: unknown;
 };
 
 type ActivityRow = {
@@ -17,6 +20,11 @@ type ActivityRow = {
   academicYearId?: string;
   title?: string;
   status?: string;
+  visibility?: string;
+  registrationMode?: string;
+  isArchived?: boolean;
+  isActive?: boolean;
+  active?: boolean;
   registrationOpensAt?: number;
   registrationClosesAt?: number;
   capacity?: number;
@@ -27,6 +35,7 @@ type ActivityRow = {
   requiresGuardianConsent?: boolean;
   consentText?: string;
   targetAudience?: Record<string, unknown>;
+  questions?: unknown;
 };
 
 type StudentEnrollmentRow = {
@@ -35,12 +44,18 @@ type StudentEnrollmentRow = {
   schoolId?: string;
   academicYearId?: string;
   gradeId?: string;
+  streamId?: string;
   classId?: string;
   status?: string;
+  orgId?: string;
+  isActive?: boolean;
+  active?: boolean;
+  isArchived?: boolean;
+  updatedAt?: number;
 };
 
 function readNonEmptyString(value: unknown, fieldName: string): string {
-  if (typeof value !== "string" || !value.trim()) {
+  if (typeof value !== "string" || !value.trim() || value.includes("/") || value.trim() === "." || value.trim() === ".." || value.length > 200) {
     throw new HttpsError("invalid-argument", `${fieldName} is required.`);
   }
 
@@ -112,10 +127,18 @@ function assertStudentTargeted(params: {
   studentId: string;
 }) {
   const { activity, enrollment, studentId } = params;
+  if (activity.targetAudience != null && (typeof activity.targetAudience !== "object" || Array.isArray(activity.targetAudience))) throw new HttpsError("failed-precondition", "Invalid activity audience.");
   const audience = activity.targetAudience ?? {};
+  for (const key of ["schoolIds", "gradeIds", "streamIds", "classIds", "studentIds"]) {
+    const value = audience[key];
+    if (value != null && (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim()))) {
+      throw new HttpsError("failed-precondition", "Invalid activity audience.");
+    }
+  }
 
   const schoolIds = readStringList(audience, "schoolIds");
   const gradeIds = readStringList(audience, "gradeIds");
+  const streamIds = readStringList(audience, "streamIds");
   const classIds = readStringList(audience, "classIds");
   const studentIds = readStringList(audience, "studentIds");
 
@@ -150,6 +173,10 @@ function assertStudentTargeted(params: {
     );
   }
 
+  if (streamIds.length > 0 && !streamIds.includes(enrollment.streamId ?? "")) {
+    throw new HttpsError("failed-precondition", "Student stream is not targeted by this activity.");
+  }
+
   if (classIds.length > 0 && !classIds.includes(enrollment.classId ?? "")) {
     throw new HttpsError(
       "failed-precondition",
@@ -165,67 +192,6 @@ function assertStudentTargeted(params: {
   }
 }
 
-async function loadGuardianIdForUid(params: { orgId: string; uid: string }) {
-  const db = getFirestore();
-
-  const userSnap = await db.doc(`users/${params.uid}`).get();
-  const userData = userSnap.data();
-
-  const personId = readString(userData, "personId");
-
-  if (!personId) {
-    throw new HttpsError(
-      "permission-denied",
-      "Guardian account is not linked to a person record.",
-    );
-  }
-
-  const guardiansSnap = await db
-    .collection(`orgs/${params.orgId}/guardians`)
-    .where("personId", "==", personId)
-    .limit(5)
-    .get();
-
-  for (const docSnap of guardiansSnap.docs) {
-    const data = docSnap.data();
-
-    if (data.isArchived === true) continue;
-
-    return readString(data, "id") || docSnap.id;
-  }
-
-  throw new HttpsError("permission-denied", "Guardian record was not found.");
-}
-
-async function assertGuardianCanRegisterStudent(params: {
-  orgId: string;
-  guardianId: string;
-  studentId: string;
-}) {
-  const db = getFirestore();
-
-  const linksSnap = await db
-    .collection(`orgs/${params.orgId}/guardianLinks`)
-    .where("guardianId", "==", params.guardianId)
-    .get();
-
-  const hasActiveLink = linksSnap.docs.some((docSnap) => {
-    const data = docSnap.data();
-
-    return (
-      data.active !== false &&
-      readString(data, "studentId") === params.studentId
-    );
-  });
-
-  if (!hasActiveLink) {
-    throw new HttpsError(
-      "permission-denied",
-      "Guardian is not linked to this student.",
-    );
-  }
-}
-
 async function loadActiveEnrollment(params: {
   orgId: string;
   studentId: string;
@@ -235,18 +201,15 @@ async function loadActiveEnrollment(params: {
   const snap = await db
     .collection(`orgs/${params.orgId}/studentEnrollments`)
     .where("studentId", "==", params.studentId)
+    .limit(101)
     .get();
 
-  for (const docSnap of snap.docs) {
-    const row = {
-      id: docSnap.id,
-      ...(docSnap.data() as Omit<StudentEnrollmentRow, "id">),
-    };
+  if (snap.size > 100) throw new HttpsError("resource-exhausted", "Too many student enrollment records.");
 
-    if (row.status === "ACTIVE") {
-      return row;
-    }
-  }
+  const current = snap.docs.map((docSnap) => ({ ...docSnap.data(), id: docSnap.id } as StudentEnrollmentRow))
+    .filter((row) => row.status === "ACTIVE" && row.isArchived !== true && (!row.orgId || row.orgId === params.orgId))
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
+  if (current && current.isActive !== false && current.active !== false && current.schoolId && current.academicYearId) return current;
 
   throw new HttpsError(
     "failed-precondition",
@@ -311,13 +274,9 @@ export const registerStudentInActivity = onCall(
 
     const db = getFirestore();
 
-    const guardianId = await loadGuardianIdForUid({ orgId, uid });
-
-    await assertGuardianCanRegisterStudent({
-      orgId,
-      guardianId,
-      studentId,
-    });
+    const access = await assertGuardianStudentAccess(uid, studentId);
+    if (access.orgId !== orgId) throw new HttpsError("permission-denied", "Guardian organization mismatch.");
+    const guardianId = access.guardianId;
 
     const enrollment = await loadActiveEnrollment({
       orgId,
@@ -329,8 +288,6 @@ export const registerStudentInActivity = onCall(
       studentId,
     });
 
-    const now = Date.now();
-
     const activityRef = db.doc(`orgs/${orgId}/schoolActivities/${activityId}`);
     const registrationId = `${activityId}_${studentId}`;
     const registrationRef = db.doc(
@@ -338,7 +295,31 @@ export const registerStudentInActivity = onCall(
     );
 
     return db.runTransaction(async (transaction) => {
+      const now = Date.now();
       const activitySnap = await transaction.get(activityRef);
+      const [profileSnap, guardianSnap, studentSnap, enrollmentsSnap, links] = await Promise.all([
+        transaction.get(db.doc(`users/${uid}`)),
+        transaction.get(db.doc(`orgs/${orgId}/guardians/${guardianId}`)),
+        transaction.get(db.doc(`orgs/${orgId}/students/${studentId}`)),
+        transaction.get(db.collection(`orgs/${orgId}/studentEnrollments`).where("studentId", "==", studentId).limit(101)),
+        transaction.get(db.collection(`orgs/${orgId}/guardianLinks`).where("guardianId", "==", guardianId).limit(101)),
+      ]);
+      const guardian = guardianSnap.data();
+      const student = studentSnap.data();
+      const latestEnrollment = enrollmentsSnap.docs.map((doc) => ({ ...doc.data(), id: doc.id } as StudentEnrollmentRow))
+        .filter((row) => row.status === "ACTIVE" && row.isArchived !== true && (!row.orgId || row.orgId === orgId))
+        .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
+      const currentEnrollment = latestEnrollment;
+      const allowedUids = [guardian?.uid, guardian?.authUid, guardian?.userUid].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+      const validLink = links.size <= 100 && links.docs.some((doc) => {
+        const link = doc.data();
+        const status = readString(link, "status");
+        return readString(link, "studentId") === studentId && (!link.orgId || link.orgId === orgId) && (!link.guardianUid || link.guardianUid === uid) &&
+          link.active !== false && link.isActive !== false && link.isArchived !== true && !["INACTIVE", "DELETED", "CANCELLED"].includes(status) &&
+          (typeof link.startAt !== "number" || link.startAt <= Date.now()) && (typeof link.endAt !== "number" || link.endAt <= 0 || link.endAt >= Date.now());
+      });
+      if (!profileSnap.exists || profileSnap.data()?.personId !== access.personId || !guardianSnap.exists || guardian?.personId !== access.personId || guardian?.isArchived === true || (guardian?.orgId && guardian.orgId !== orgId) || (allowedUids.length && !allowedUids.includes(uid)) || !validLink || !studentSnap.exists || student?.isArchived === true || (student?.orgId && student.orgId !== orgId)) throw new HttpsError("permission-denied", "Guardian access is no longer valid.");
+      if (enrollmentsSnap.size > 100 || !currentEnrollment || currentEnrollment.id !== enrollment.id || currentEnrollment.isActive === false || currentEnrollment.active === false || currentEnrollment.studentId !== studentId || currentEnrollment.schoolId !== enrollment.schoolId || currentEnrollment.academicYearId !== enrollment.academicYearId || currentEnrollment.gradeId !== enrollment.gradeId || currentEnrollment.streamId !== enrollment.streamId || currentEnrollment.classId !== enrollment.classId) throw new HttpsError("failed-precondition", "Student enrollment changed; retry.");
 
       if (!activitySnap.exists) {
         throw new HttpsError("not-found", "Activity was not found.");
@@ -349,8 +330,12 @@ export const registerStudentInActivity = onCall(
         ...(activitySnap.data() as ActivityRow),
       };
 
-      if (activity.orgId && activity.orgId !== orgId) {
+      if (activity.orgId !== orgId || !activity.schoolId || !activity.academicYearId) {
         throw new HttpsError("permission-denied", "Activity org mismatch.");
+      }
+
+      if (activity.visibility !== "PARENT_VISIBLE" || activity.registrationMode !== "GUARDIAN_REGISTRATION" || activity.isArchived === true || activity.isActive === false || activity.active === false) {
+        throw new HttpsError("permission-denied", "Activity is not available for guardian registration.");
       }
 
       if (activity.status !== "REGISTRATION_OPEN") {
@@ -412,6 +397,8 @@ export const registerStudentInActivity = onCall(
         }
       }
 
+      const answers = validateActivityAnswers(parseActivityQuestions(activity.questions), input.answers);
+
       const capacity = getPositiveNumber(activity.capacity);
       const registeredCount =
         typeof activity.registeredCount === "number"
@@ -456,7 +443,7 @@ export const registerStudentInActivity = onCall(
 
         source: "PARENT_APP",
 
-        answers: [],
+        answers,
 
         createdAt: now,
         updatedAt: now,

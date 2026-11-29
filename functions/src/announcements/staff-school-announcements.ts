@@ -1,4 +1,4 @@
-import { getFirestore } from "firebase-admin/firestore";
+import { FieldPath, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import {
   SchoolAnnouncementSchema,
@@ -8,6 +8,7 @@ import {
 } from "@takween/contracts";
 import { isActiveMembership, membershipRoleKey } from "../staff-chat/shared";
 import { createHash } from "node:crypto";
+import { loadMeasurementStudentNames } from "../shared/directory-names";
 
 const options = {
   region: "me-central2",
@@ -324,25 +325,36 @@ export const staffSchoolAnnouncements = onCall(options, async (request) => {
     case "audienceOptions": {
       const schoolIds = stringList(input.schoolIds ?? [], "schoolIds", 200);
       await assertActiveSchools(actor, schoolIds);
-      const snapshots = await Promise.all(
-        schoolIds.map((schoolId) =>
-          actor.db
-            .collection(`orgs/${orgId}/studentEnrollments`)
-            .where("schoolId", "==", schoolId)
-            .limit(AUDIENCE_PAGE_SIZE)
-            .get(),
-        ),
-      );
-      const entries: Array<Row & { id: string }> = snapshots.flatMap((snapshot) => snapshot.docs)
+      const cursorData = input.cursor == null ? null : record(input.cursor);
+      const schoolIndex = cursorData ? cursorData.schoolIndex : 0;
+      if (typeof schoolIndex !== "number" || !Number.isInteger(schoolIndex) || schoolIndex < 0 || schoolIndex >= schoolIds.length) throw new HttpsError("invalid-argument", "Invalid audience cursor.");
+      const after = cursorData ? optionalId(cursorData.after) : "";
+      let query = actor.db.collection(`orgs/${orgId}/studentEnrollments`)
+        .where("schoolId", "==", schoolIds[schoolIndex])
+        .orderBy(FieldPath.documentId()).limit(AUDIENCE_PAGE_SIZE);
+      if (after) query = query.startAfter(after);
+      const page = await query.get();
+      const selectedIds = stringList(input.selectedStudentIds ?? [], "selectedStudentIds", 500);
+      const selectedPages = [];
+      if (!cursorData) {
+        for (let offset = 0; offset < selectedIds.length; offset += 10) {
+          const found = await actor.db.collection(`orgs/${orgId}/studentEnrollments`)
+            .where("studentId", "in", selectedIds.slice(offset, offset + 10)).limit(QUERY_LIMIT + 1).get();
+          if (found.size > QUERY_LIMIT) throw new HttpsError("resource-exhausted", "Too many enrollment records for selected students.");
+          selectedPages.push(...found.docs);
+        }
+      }
+      const entries: Array<Row & { id: string }> = [...page.docs, ...selectedPages]
         .map((document): Row & { id: string } => ({
-          id: document.id,
           ...(document.data() as Row),
+          id: document.id,
         }))
-        .filter((item) => active(item) && item.orgId === orgId)
+        .filter((item) => active(item) && item.orgId === orgId && schoolIds.includes(text(item.schoolId, 200)))
         .filter((item) => text(item.studentId, 200) && text(item.classId, 200) && text(item.gradeId, 200));
+      const names = await loadMeasurementStudentNames({ orgId, lookups: entries.map((entry) => ({ schoolId: text(entry.schoolId, 200), studentId: text(entry.studentId, 200) })) });
       const grades = new Map<string, string>();
       const classes = new Map<string, { id: string; label: string; gradeId: string }>();
-      const students = new Map<string, { id: string; name: string; classId: string; gradeId: string }>();
+      const students = new Map<string, { id: string; name: string; classId: string; gradeId: string; schoolId: string; academicYearId: string }>();
       for (const entry of entries) {
         const gradeId = text(entry.gradeId, 200);
         const classId = text(entry.classId, 200);
@@ -351,16 +363,29 @@ export const staffSchoolAnnouncements = onCall(options, async (request) => {
         classes.set(classId, { id: classId, label: text(entry.classTitle, 200) || classId, gradeId });
         students.set(studentId, {
           id: studentId,
-          name: text(entry.studentDisplayName, 200) || text(entry.studentName, 200) || studentId,
+          name: names.get(`${text(entry.schoolId, 200)}:${studentId}`) || text(entry.studentDisplayName, 200) || text(entry.studentName, 200) || "الاسم غير متاح",
           classId,
           gradeId,
+          schoolId: text(entry.schoolId, 200),
+          academicYearId: text(entry.academicYearId, 200),
         });
+      }
+      if (!cursorData) {
+        const missingIds = selectedIds.filter((studentId) => !students.has(studentId));
+        if (missingIds.length) {
+          const selectedNames = await loadMeasurementStudentNames({ orgId, lookups: missingIds.map((studentId) => ({ schoolId: schoolIds[0], studentId })) });
+          for (const studentId of missingIds) {
+            students.set(studentId, { id: studentId, name: selectedNames.get(`${schoolIds[0]}:${studentId}`) || "الاسم غير متاح", classId: "", gradeId: "", schoolId: "", academicYearId: "" });
+          }
+        }
       }
       return {
         grades: [...grades].map(([id, name]) => ({ id, name })),
         classes: [...classes.values()],
         students: [...students.values()],
-        nextCursor: null,
+        nextCursor: page.size === AUDIENCE_PAGE_SIZE
+          ? { schoolIndex, after: page.docs[page.size - 1].id }
+          : schoolIndex + 1 < schoolIds.length ? { schoolIndex: schoolIndex + 1, after: "" } : null,
       };
     }
 

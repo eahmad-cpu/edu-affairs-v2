@@ -3,13 +3,14 @@
 import { FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, doc, setDoc } from "firebase/firestore";
-import type { SchoolActivity, SchoolActivityKind } from "@takween/contracts";
+import type { SchoolActivity, SchoolActivityKind, SchoolActivityQuestion } from "@takween/contracts";
 import { ArrowRight, CalendarDays, Save } from "lucide-react";
 
 import { useStaffActor } from "@/components/staff/staff-actor-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/firebase";
+import { ActivityQuestionBuilder, validateActivityQuestions } from "../activity-question-builder";
 
 const ACTIVITY_KIND_OPTIONS: Array<{
   value: SchoolActivityKind;
@@ -141,6 +142,7 @@ export default function NewStaffActivityPage() {
   );
 
   const [locationTitle, setLocationTitle] = useState("");
+  const [questions, setQuestions] = useState<SchoolActivityQuestion[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -199,6 +201,7 @@ export default function NewStaffActivityPage() {
     setSaving(true);
 
     try {
+      const validQuestions = validateActivityQuestions(questions);
       const now = Date.now();
       const ref = doc(collection(db, "orgs", actor.orgId, "schoolActivities"));
 
@@ -263,7 +266,7 @@ export default function NewStaffActivityPage() {
 
         imageUrl: undefined,
         attachments: [],
-        questions: [],
+        questions: validQuestions,
         tags: [],
 
         cancellationReason: undefined,
@@ -544,6 +547,8 @@ export default function NewStaffActivityPage() {
               ) : null}
             </CardContent>
           </Card>
+
+          <ActivityQuestionBuilder questions={questions} onChange={setQuestions} disabled={saving} />
 
           <div className="flex justify-end">
             <Button type="submit" disabled={saving}>
