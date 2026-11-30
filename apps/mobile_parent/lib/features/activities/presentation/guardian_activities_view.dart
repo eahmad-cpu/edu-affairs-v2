@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../shared/theme/app_tokens.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_content_container.dart';
@@ -130,11 +131,43 @@ class _ActivityCard extends StatelessWidget {
         const Divider(),
         Text(student.name.isEmpty ? 'الطالب' : student.name, style: const TextStyle(fontWeight: FontWeight.bold)),
         Text(student.status.isEmpty ? 'لم يتم التسجيل' : 'حالة التسجيل: ${_registrationStatus(student.status)}'),
+        if (student.attendanceStatus == 'PRESENT') const Text('الحضور: حاضر') else if (student.attendanceStatus == 'ABSENT') const Text('الحضور: غائب') else const Text('الحضور: لم يسجل بعد'),
         if (student.result != null) Text('النتيجة: ${_resultText(student.result!)}'),
+        if (student.result == null && student.status.isNotEmpty) const Text('لا توجد نتيجة منشورة بعد.'),
+        if (student.result?['hasCertificate'] == true) _CertificateButton(activity: activity, student: student),
         if (windowOpen && student.canRegister) Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(onPressed: busy ? null : () => onRegister(student), icon: const Icon(Icons.how_to_reg), label: Text(student.wouldWaitlist ? 'التسجيل في قائمة الانتظار' : 'تسجيل الطالب'))),
       ],
     ]));
   }
+}
+
+class _CertificateButton extends StatefulWidget {
+  const _CertificateButton({required this.activity, required this.student});
+  final GuardianActivity activity;
+  final GuardianActivityStudent student;
+  @override
+  State<_CertificateButton> createState() => _CertificateButtonState();
+}
+
+class _CertificateButtonState extends State<_CertificateButton> {
+  bool _loading = false;
+  String? _error;
+  Future<void> _open() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final uri = await GuardianActivitiesService().certificateUrl(widget.activity, widget.student);
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) throw StateError('تعذر فتح الشهادة');
+    } catch (_) {
+      if (mounted) setState(() { _error = 'تعذر فتح الشهادة. يرجى المحاولة أو التواصل مع المدرسة.'; });
+    } finally {
+      if (mounted) setState(() { _loading = false; });
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    TextButton.icon(onPressed: _loading ? null : _open, icon: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.workspace_premium_outlined), label: const Text('فتح الشهادة')),
+    if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+  ]);
 }
 
 String _activityStatus(String status) => switch (status) {

@@ -20,6 +20,7 @@ export { createVirtualClassSessionWithMeet } from "./virtual-classes/create-virt
 export { importGoogleMeetAttendance } from "./virtual-classes/import-google-meet-attendance";
 export { registerStudentInActivity } from "./activities/register-student-in-activity";
 export { getMyGuardianActivities } from "./activities/get-my-guardian-activities";
+export { getMyGuardianActivityCertificate } from "./activities/get-my-guardian-activity-certificate";
 export { createUrgentStudentRequest } from "./messaging/create-urgent-student-request";
 export { createStudentFeeCharge } from "./guardian-finance/create-student-fee-charge";
 export { createGuardianPaymentDraft } from "./guardian-finance/create-guardian-payment-draft";

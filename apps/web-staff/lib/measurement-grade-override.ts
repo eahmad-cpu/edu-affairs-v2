@@ -39,6 +39,18 @@ function canonicalSubjectKey(value: string | undefined) {
   return text(value).replace(/[\s-]+/g, "_").toUpperCase();
 }
 
+// Summary resolution uses the measurement context, not the viewing actor.
+export function getMeasurementSummaryGradeOverride(context: MeasurementGradeOverrideContext) {
+  return text(context.schoolId) === TARGET.schoolId &&
+    text(context.classId) === TARGET.classId &&
+    text(context.academicYearId) === TARGET.academicYearId &&
+    text(context.termId) === TARGET.termId &&
+    canonicalSubjectKey(context.subjectKey) === TARGET.subjectKey &&
+    text(context.classGradeId) === "kg2"
+    ? TARGET.measurementGradeId
+    : null;
+}
+
 export function resolveMeasurementGradeId(
   context: MeasurementGradeOverrideContext,
 ) {

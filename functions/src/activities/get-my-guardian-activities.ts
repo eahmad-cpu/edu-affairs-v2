@@ -1,5 +1,5 @@
 import { FieldPath, getFirestore } from "firebase-admin/firestore";
-import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
 import { getMyGuardianChildren } from "../guardian/get-my-guardian-children";
 import { parseActivityQuestions } from "./activity-registration-questions";
 
@@ -10,9 +10,7 @@ const object = (value: unknown): Row => value && typeof value === "object" && !A
 const safeId = (value: string) => value.length > 0 && value.length <= 200 && !value.includes("/") && value !== "." && value !== "..";
 const publicStatuses = new Set(["PUBLISHED", "REGISTRATION_OPEN", "REGISTRATION_CLOSED", "IN_PROGRESS", "COMPLETED"]);
 
-export const getMyGuardianActivities = onCall(
-  { region: "me-central2", memory: "1GiB", minInstances: 0, cors: true },
-  async (request) => {
+export async function getActiveActivityChildren(request: CallableRequest) {
     if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Authentication required.");
     const db = getFirestore();
     const { children } = await getMyGuardianChildren.run(request);
@@ -27,7 +25,25 @@ export const getMyGuardianActivities = onCall(
       if (!current || current.isActive === false || current.active === false || current.schoolId !== child.schoolId || current.academicYearId !== child.academicYearId || (current.gradeId ?? "") !== child.gradeId || (current.classId ?? "") !== child.classId) return null;
       return { ...child, streamId: string(current.streamId) };
     }));
-    const activeChildren = resolved.filter((child): child is NonNullable<typeof child> => child !== null);
+    return resolved.filter((child): child is NonNullable<typeof child> => child !== null);
+}
+
+export function activityMatchesChild(activity: Row, child: Awaited<ReturnType<typeof getActiveActivityChildren>>[number]): boolean {
+  if (activity.orgId !== child.orgId || activity.schoolId !== child.schoolId || activity.visibility !== "PARENT_VISIBLE" || activity.isArchived === true || activity.isActive === false || activity.active === false || !publicStatuses.has(string(activity.status)) || !activity.academicYearId || activity.academicYearId !== child.academicYearId) return false;
+  if (activity.targetAudience != null && (typeof activity.targetAudience !== "object" || Array.isArray(activity.targetAudience))) return false;
+  const audience = object(activity.targetAudience);
+  if (["schoolIds", "gradeIds", "streamIds", "classIds", "studentIds"].some((key) => audience[key] != null && (!Array.isArray(audience[key]) || (audience[key] as unknown[]).some((item) => typeof item !== "string" || !item.trim())))) return false;
+  return ([ ["schoolIds", child.schoolId], ["gradeIds", child.gradeId], ["streamIds", child.streamId], ["classIds", child.classId], ["studentIds", child.studentId] ] as Array<[string, string]>).every(([key, value]) => {
+    const selected = list(audience[key]);
+    return !selected.length || (!!value && selected.includes(value));
+  });
+}
+
+export const getMyGuardianActivities = onCall(
+  { region: "me-central2", memory: "1GiB", minInstances: 0, cors: true },
+  async (request) => {
+    const db = getFirestore();
+    const activeChildren = await getActiveActivityChildren(request);
     const groups = [...new Set(activeChildren.map((child) => `${child.orgId}\u0000${child.schoolId}`))].sort();
     if (!groups.length) return { items: [], nextCursor: null };
     const input = object(request.data);
@@ -43,19 +59,7 @@ export const getMyGuardianActivities = onCall(
     const items: Array<Record<string, unknown>> = [];
     for (const doc of page.docs) {
       const activity = doc.data() as Row;
-      if (activity.orgId !== orgId || activity.schoolId !== schoolId || activity.visibility !== "PARENT_VISIBLE" || activity.isArchived === true || activity.isActive === false || activity.active === false || !publicStatuses.has(string(activity.status))) continue;
-      if (activity.targetAudience != null && (typeof activity.targetAudience !== "object" || Array.isArray(activity.targetAudience))) continue;
-      const audience = object(activity.targetAudience);
-      if (["schoolIds", "gradeIds", "streamIds", "classIds", "studentIds"].some((key) => audience[key] != null && (!Array.isArray(audience[key]) || (audience[key] as unknown[]).some((item) => typeof item !== "string" || !item.trim())))) continue;
-      const matchingChildren = scopedChildren.filter((child) => {
-        if (!activity.academicYearId || activity.academicYearId !== child.academicYearId) return false;
-        return ([
-          ["schoolIds", child.schoolId], ["gradeIds", child.gradeId], ["streamIds", child.streamId], ["classIds", child.classId], ["studentIds", child.studentId],
-        ] as Array<[string, string]>).every(([key, value]) => {
-          const selected = list(audience[key]);
-          return !selected.length || (!!value && selected.includes(value));
-        });
-      });
+      const matchingChildren = scopedChildren.filter((child) => activityMatchesChild(activity, child));
       if (!matchingChildren.length) continue;
       let questions: ReturnType<typeof parseActivityQuestions> = [];
       let formAvailable = true;
@@ -73,19 +77,23 @@ export const getMyGuardianActivities = onCall(
       const references = matchingChildren.flatMap((child) => [
         db.doc(`orgs/${orgId}/schoolActivityRegistrations/${doc.id}_${child.studentId}`),
         db.doc(`orgs/${orgId}/schoolActivityResults/${doc.id}_${child.studentId}`),
+        db.doc(`orgs/${orgId}/schoolActivityAttendanceRecords/${doc.id}_${child.studentId}`),
       ]);
       const documents = await db.getAll(...references);
       const students = matchingChildren.map((child, index) => {
-        const registration = documents[index * 2].data() as Row | undefined;
-        const result = documents[index * 2 + 1].data() as Row | undefined;
+        const registration = documents[index * 3].data() as Row | undefined;
+        const result = documents[index * 3 + 1].data() as Row | undefined;
+        const attendance = documents[index * 3 + 2].data() as Row | undefined;
         const validRegistration = registration && registration.activityId === doc.id && registration.studentId === child.studentId && (!registration.orgId || registration.orgId === orgId) && (!registration.schoolId || registration.schoolId === schoolId);
         const validResult = result && result.activityId === doc.id && result.studentId === child.studentId && (!result.orgId || result.orgId === orgId) && (!result.schoolId || result.schoolId === schoolId) && result.publishedToGuardian === true;
+        const validAttendance = attendance && attendance.activityId === doc.id && attendance.studentId === child.studentId && (!attendance.orgId || attendance.orgId === orgId) && (!attendance.schoolId || attendance.schoolId === schoolId) && ["PRESENT", "ABSENT"].includes(string(attendance.status));
         return {
           studentId: child.studentId, studentName: child.studentName,
           registrationStatus: validRegistration ? string(registration?.status) : "",
+          attendanceStatus: validAttendance ? string(attendance?.status) : "",
           canRegister: windowOpen && (!validRegistration || registration?.status === "CANCELLED") && (!full || activity.allowWaitlist !== false),
           wouldWaitlist: windowOpen && full && activity.allowWaitlist !== false,
-          result: validResult ? { title: string(result?.title), resultType: string(result?.resultType), rank: typeof result?.rank === "number" ? result.rank : null, score: typeof result?.score === "number" ? result.score : null, maxScore: typeof result?.maxScore === "number" ? result.maxScore : null, note: string(result?.note) } : null,
+          result: validResult ? { title: string(result?.title), resultType: string(result?.resultType), rank: typeof result?.rank === "number" ? result.rank : null, score: typeof result?.score === "number" ? result.score : null, maxScore: typeof result?.maxScore === "number" ? result.maxScore : null, note: string(result?.note), hasCertificate: !!string(result?.certificateUrl) } : null,
         };
       });
       items.push({

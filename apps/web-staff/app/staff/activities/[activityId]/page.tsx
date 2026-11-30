@@ -15,6 +15,7 @@ import {
   runTransaction,
   setDoc,
   limit,
+  deleteField,
 } from "firebase/firestore";
 import { SchoolActivityQuestionSchema } from "@takween/contracts";
 import type {
@@ -97,6 +98,8 @@ type ActivityResultRow = {
   activityId: string;
   registrationId: string;
   studentId: string;
+  schoolId?: string;
+  publishedToGuardian?: boolean;
   resultType: string;
   rank?: number;
   title: string;
@@ -396,16 +399,16 @@ export default function StaffActivityDetailsPage() {
               "schoolActivityAttendanceRecords",
             ),
             where("activityId", "==", activityId),
-            where("schoolId", "==", row.schoolId),
           ),
         );
 
         const attendanceMap: Record<string, ActivityAttendanceRow> = {};
 
         attendanceSnap.docs.forEach((item) => {
-          const data = item.data() as Omit<ActivityAttendanceRow, "id">;
+          const data = item.data() as Omit<ActivityAttendanceRow, "id"> & { schoolId?: string; metadata?: { schoolId?: string } };
 
           if (!data.studentId) return;
+          if ((data.schoolId && data.schoolId !== row.schoolId) || (data.metadata?.schoolId && data.metadata.schoolId !== row.schoolId)) return;
 
           attendanceMap[data.studentId] = {
             id: item.id,
@@ -419,7 +422,6 @@ export default function StaffActivityDetailsPage() {
           query(
             collection(db, "orgs", actor.orgId, "schoolActivityResults"),
             where("activityId", "==", activityId),
-            where("schoolId", "==", row.schoolId),
           ),
         );
 
@@ -429,6 +431,7 @@ export default function StaffActivityDetailsPage() {
           const data = item.data() as Omit<ActivityResultRow, "id">;
 
           if (!data.studentId) return;
+          if ((data.schoolId && data.schoolId !== row.schoolId) || (data.metadata?.schoolId && data.metadata.schoolId !== row.schoolId)) return;
 
           resultsMap[data.studentId] = {
             id: item.id,
@@ -508,6 +511,7 @@ export default function StaffActivityDetailsPage() {
             activityId: activity.id,
             registrationId: registration.id,
             studentId: registration.studentId,
+            schoolId: activity.schoolId,
             status,
 
             markedAt: now,
@@ -617,12 +621,12 @@ export default function StaffActivityDetailsPage() {
         activityId: activity.id,
         registrationId: registration.id,
         studentId: registration.studentId,
+        schoolId: activity.schoolId,
+        publishedToGuardian: false,
 
         resultType,
         rank,
         title,
-
-        note: "",
 
         recordedAt: now,
         recordedByPersonId: actor.personId || "",
@@ -638,17 +642,35 @@ export default function StaffActivityDetailsPage() {
         },
       };
 
-      await setDoc(resultRef, stripUndefined(row), { merge: true });
+      await setDoc(resultRef, { ...stripUndefined(row), rank: rank ?? deleteField(), publishedAt: deleteField() }, { merge: true });
 
       setResultsByStudentId((current) => ({
         ...current,
-        [registration.studentId]: row,
+        [registration.studentId]: { ...current[registration.studentId], ...row },
       }));
     } catch (error) {
       setError(getErrorMessage(error));
     } finally {
       setSavingResultStudentId("");
     }
+  }
+
+  async function setResultPublication(registration: ActivityRegistrationRow, publish: boolean) {
+    if (!activity) return;
+    setError("");
+    setSavingResultStudentId(registration.studentId);
+    try {
+      const resultRef = doc(db, "orgs", actor.orgId, "schoolActivityResults", `${activity.id}_${registration.studentId}`);
+      const now = Date.now();
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(resultRef);
+        const result = snapshot.data();
+        if (!result || result.activityId !== activity.id || result.studentId !== registration.studentId || (result.orgId && result.orgId !== actor.orgId) || (result.schoolId && result.schoolId !== activity.schoolId)) throw new Error("تعذر العثور على نتيجة الطالب.");
+        transaction.update(resultRef, { publishedToGuardian: publish, publishedAt: publish ? now : deleteField(), updatedAt: now });
+      });
+      setResultsByStudentId((current) => ({ ...current, [registration.studentId]: { ...current[registration.studentId], publishedToGuardian: publish } }));
+    } catch (error) { setError(getErrorMessage(error)); }
+    finally { setSavingResultStudentId(""); }
   }
 
   async function saveQuestions() {
@@ -1016,6 +1038,7 @@ export default function StaffActivityDetailsPage() {
                                 {resultsByStudentId[registration.studentId]
                                   ?.title || "لا توجد نتيجة"}
                               </div>
+                              {resultsByStudentId[registration.studentId] && <button type="button" disabled={savingResultStudentId === registration.studentId} onClick={() => void setResultPublication(registration, !resultsByStudentId[registration.studentId].publishedToGuardian)} className="rounded-full border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50">{resultsByStudentId[registration.studentId].publishedToGuardian ? "إلغاء نشر النتيجة لولي الأمر" : "نشر النتيجة لولي الأمر"}</button>}
 
                               <div className="flex flex-wrap gap-2">
                                 <button

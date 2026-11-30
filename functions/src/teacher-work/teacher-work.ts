@@ -313,7 +313,9 @@ function row(value: unknown): Row {
 }
 
 function unique(values: string[]) {
-  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
+  return Array.from(
+    new Set(values.map((value) => value.trim()).filter(Boolean)),
+  );
 }
 
 function requireId(value: unknown, fieldName: string) {
@@ -331,36 +333,34 @@ function optionalId(value: unknown, fieldName: string) {
 
 function readStringArray(value: unknown) {
   return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string" && !!item.trim())
+    ? value.filter(
+        (item): item is string => typeof item === "string" && !!item.trim(),
+      )
     : [];
 }
 
 function learningLossSkills(value: unknown): TeacherWorkLearningLossSkill[] {
-  return (Array.isArray(value) ? value : [])
-    .map(row)
-    .map((skill) => ({
-      id: text(skill.id),
-      title: text(skill.title),
-      description: text(skill.description),
-      domain: text(skill.domain),
-      severity: text(skill.severity),
-    }));
+  return (Array.isArray(value) ? value : []).map(row).map((skill) => ({
+    id: text(skill.id),
+    title: text(skill.title),
+    description: text(skill.description),
+    domain: text(skill.domain),
+    severity: text(skill.severity),
+  }));
 }
 
 function learningLossRemediationActions(
   value: unknown,
 ): TeacherWorkLearningLossRemediationAction[] {
-  return (Array.isArray(value) ? value : [])
-    .map(row)
-    .map((action) => ({
-      id: text(action.id),
-      title: text(action.title),
-      description: text(action.description),
-      status: text(action.status),
-      dueAt: numberValue(action.dueAt),
-      completedAt: numberValue(action.completedAt),
-      note: text(action.note),
-    }));
+  return (Array.isArray(value) ? value : []).map(row).map((action) => ({
+    id: text(action.id),
+    title: text(action.title),
+    description: text(action.description),
+    status: text(action.status),
+    dueAt: numberValue(action.dueAt),
+    completedAt: numberValue(action.completedAt),
+    note: text(action.note),
+  }));
 }
 
 function noteBodyIsVisibleToStaff(visibility: string) {
@@ -371,8 +371,12 @@ type MeasurementStudentResultSource = TeacherWorkMeasurementStudentResult & {
   studentId: string;
 };
 
-function measurementStudentResultSources(rowData: Row): MeasurementStudentResultSource[] {
-  const storedRows = Array.isArray(rowData.studentRows) ? rowData.studentRows : [];
+function measurementStudentResultSources(
+  rowData: Row,
+): MeasurementStudentResultSource[] {
+  const storedRows = Array.isArray(rowData.studentRows)
+    ? rowData.studentRows
+    : [];
   const sourceRows = storedRows.length
     ? storedRows
     : readStringArray(rowData.targetStudentIds).map((studentId) => ({
@@ -386,19 +390,23 @@ function measurementStudentResultSources(rowData: Row): MeasurementStudentResult
     const studentId = text(studentRow.studentId);
     if (!studentId) return [];
 
-    return [{
-      studentId,
-      studentDisplayName: text(studentRow.studentDisplayName),
-      status: text(studentRow.status) || "PENDING",
-      score: numberValue(studentRow.score),
-      maxScore: numberValue(studentRow.maxScore),
-      level: text(studentRow.level),
-      valueText: text(studentRow.valueText),
-    }];
+    return [
+      {
+        studentId,
+        studentDisplayName: text(studentRow.studentDisplayName),
+        status: text(studentRow.status) || "PENDING",
+        score: numberValue(studentRow.score),
+        maxScore: numberValue(studentRow.maxScore),
+        level: text(studentRow.level),
+        valueText: text(studentRow.valueText),
+      },
+    ];
   });
 }
 
-function measurementItemScores(value: unknown): TeacherWorkMeasurementItemScore[] {
+function measurementItemScores(
+  value: unknown,
+): TeacherWorkMeasurementItemScore[] {
   return (Array.isArray(value) ? value : [])
     .map(row)
     .map((item) => ({
@@ -431,11 +439,14 @@ function membershipRole(membership: Row): MembershipRoleType | null {
 }
 
 function membershipIsActive(membership: Row, now: number) {
-  if (membership.isActive === false || membership.active === false) return false;
+  if (membership.isActive === false || membership.active === false)
+    return false;
 
   const startAt = numberValue(membership.startAt);
   const endAt = numberValue(membership.endAt);
-  return !(startAt !== null && startAt > now) && !(endAt !== null && endAt < now);
+  return (
+    !(startAt !== null && startAt > now) && !(endAt !== null && endAt < now)
+  );
 }
 
 function schoolIdsOf(membership: Row) {
@@ -458,7 +469,10 @@ function hasAllSchoolsAccess(membership: Row, role: MembershipRoleType) {
 }
 
 function getPeriod(value: unknown): TeacherWorkPeriod {
-  return value === "DAY" || value === "WEEK" || value === "MONTH" || value === "ALL"
+  return value === "DAY" ||
+    value === "WEEK" ||
+    value === "MONTH" ||
+    value === "ALL"
     ? value
     : "ALL";
 }
@@ -554,7 +568,11 @@ function metricDto(metric: MetricAccumulator): TeacherWorkMetric {
   return result;
 }
 
-function isActiveAssignment(assignment: Row, now: number, academicYearId: string) {
+function isActiveAssignment(
+  assignment: Row,
+  now: number,
+  academicYearId: string,
+) {
   if (text(assignment.status) !== "ACTIVE") return false;
   if (academicYearId && text(assignment.academicYearId) !== academicYearId) {
     return false;
@@ -575,7 +593,10 @@ async function resolveActor(params: {
     .get();
 
   if (!membershipSnapshot.exists) {
-    throw new HttpsError("permission-denied", "Organization membership was not found.");
+    throw new HttpsError(
+      "permission-denied",
+      "Organization membership was not found.",
+    );
   }
 
   const membership = row(membershipSnapshot.data());
@@ -583,7 +604,10 @@ async function resolveActor(params: {
   const personId = text(membership.personId);
 
   if (!role || !personId || !membershipIsActive(membership, Date.now())) {
-    throw new HttpsError("permission-denied", "An active staff membership is required.");
+    throw new HttpsError(
+      "permission-denied",
+      "An active staff membership is required.",
+    );
   }
 
   const specialReportingAccess = getSpecialStaffReportingAccess({
@@ -592,7 +616,10 @@ async function resolveActor(params: {
     uid: params.uid,
   });
   if (!canReviewStaffPortfolio([role]) && !specialReportingAccess) {
-    throw new HttpsError("permission-denied", "Teacher work monitoring access is required.");
+    throw new HttpsError(
+      "permission-denied",
+      "Teacher work monitoring access is required.",
+    );
   }
 
   const scopedSchoolIds = specialReportingAccess
@@ -634,13 +661,15 @@ async function resolveActor(params: {
     .collection(`orgs/${params.orgId}/personSupervisionScopes`)
     .where("personId", "==", personId)
     .get();
-  const supervisionScopes = supervisionScopeSnapshot.docs.flatMap((document) => {
-    const parsed = PersonSupervisionScopeSchema.safeParse({
-      id: document.id,
-      ...document.data(),
-    });
-    return parsed.success ? [parsed.data] : [];
-  });
+  const supervisionScopes = supervisionScopeSnapshot.docs.flatMap(
+    (document) => {
+      const parsed = PersonSupervisionScopeSchema.safeParse({
+        id: document.id,
+        ...document.data(),
+      });
+      return parsed.success ? [parsed.data] : [];
+    },
+  );
 
   return {
     personId,
@@ -654,7 +683,11 @@ async function resolveActor(params: {
 
 async function listRowsForSchools(params: {
   orgId: string;
-  collectionName: (typeof TEACHER_WORK_COLLECTIONS)[number] | "teacherAssignments" | "teacherAssignmentClassLinks" | "classSubjectOfferings";
+  collectionName:
+    | (typeof TEACHER_WORK_COLLECTIONS)[number]
+    | "teacherAssignments"
+    | "teacherAssignmentClassLinks"
+    | "classSubjectOfferings";
   schoolIds: string[];
 }) {
   const db = getFirestore();
@@ -668,7 +701,9 @@ async function listRowsForSchools(params: {
   );
 
   return snapshots.flatMap((snapshot) =>
-    snapshot.docs.map((document) => ({ id: document.id, ...document.data() }) as Row),
+    snapshot.docs.map(
+      (document) => ({ id: document.id, ...document.data() }) as Row,
+    ),
   );
 }
 
@@ -677,12 +712,18 @@ async function loadClassLabels(params: {
   assignments: Row[];
   links: Row[];
 }) {
-  const contexts = new Map<string, { schoolId: string; academicYearId: string }>();
+  const contexts = new Map<
+    string,
+    { schoolId: string; academicYearId: string }
+  >();
   for (const item of [...params.assignments, ...params.links]) {
     const schoolId = text(item.schoolId);
     const academicYearId = text(item.academicYearId);
     if (schoolId && academicYearId) {
-      contexts.set(`${schoolId}:${academicYearId}`, { schoolId, academicYearId });
+      contexts.set(`${schoolId}:${academicYearId}`, {
+        schoolId,
+        academicYearId,
+      });
     }
   }
 
@@ -724,7 +765,8 @@ function canViewTeacherWorkSubject(params: {
   schoolId: string;
   subjectKey: string;
 }) {
-  if (params.actor.hasOrgWideAccess || params.actor.hasSpecialReportingAccess) return true;
+  if (params.actor.hasOrgWideAccess || params.actor.hasSpecialReportingAccess)
+    return true;
   return hasPersonSupervisionSubjectAccess({
     scopes: params.actor.supervisionScopes,
     request: {
@@ -766,17 +808,35 @@ async function buildTeacherWorkDirectory(params: {
   academicYearId: string;
 }): Promise<TeacherWorkDirectoryEntry[]> {
   const [assignmentRows, linkRows, offeringRows] = await Promise.all([
-    listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "teacherAssignments" }),
-    listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "teacherAssignmentClassLinks" }),
-    listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "classSubjectOfferings" }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "teacherAssignments",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "teacherAssignmentClassLinks",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "classSubjectOfferings",
+    }),
   ]);
 
   const assignments = assignmentRows.filter((assignment) =>
     isActiveAssignment(assignment, Date.now(), params.academicYearId),
   );
-  const assignmentIds = new Set(assignments.map((assignment) => text(assignment.id)));
-  const links = linkRows.filter((link) => assignmentIds.has(text(link.assignmentId)));
-  const offeringById = new Map(offeringRows.map((offering) => [text(offering.id), offering]));
+  const assignmentIds = new Set(
+    assignments.map((assignment) => text(assignment.id)),
+  );
+  const links = linkRows.filter((link) =>
+    assignmentIds.has(text(link.assignmentId)),
+  );
+  const offeringById = new Map(
+    offeringRows.map((offering) => [text(offering.id), offering]),
+  );
   const scopedAssignments = assignments.filter((assignment) =>
     canViewTeacherWorkSubject({
       actor: params.actor,
@@ -788,47 +848,77 @@ async function buildTeacherWorkDirectory(params: {
       ),
     }),
   );
-  const scopedAssignmentIds = new Set(scopedAssignments.map((assignment) => text(assignment.id)));
-  const scopedLinks = links.filter((link) => scopedAssignmentIds.has(text(link.assignmentId)));
-  const teacherPersonIds = unique(scopedAssignments.map((assignment) => text(assignment.teacherPersonId)));
+  const scopedAssignmentIds = new Set(
+    scopedAssignments.map((assignment) => text(assignment.id)),
+  );
+  const scopedLinks = links.filter((link) =>
+    scopedAssignmentIds.has(text(link.assignmentId)),
+  );
+  const teacherPersonIds = unique(
+    scopedAssignments.map((assignment) => text(assignment.teacherPersonId)),
+  );
   const [teacherNames, classLabels] = await Promise.all([
     loadTeacherNames(params.orgId, teacherPersonIds),
-    loadClassLabels({ orgId: params.orgId, assignments: scopedAssignments, links: scopedLinks }),
+    loadClassLabels({
+      orgId: params.orgId,
+      assignments: scopedAssignments,
+      links: scopedLinks,
+    }),
   ]);
-  const schoolNameById = new Map(params.actor.schools.map((school) => [school.id, school.name]));
+  const schoolNameById = new Map(
+    params.actor.schools.map((school) => [school.id, school.name]),
+  );
 
   return teacherPersonIds
     .map((teacherPersonId) => {
       const teacherAssignments = scopedAssignments.filter(
         (assignment) => text(assignment.teacherPersonId) === teacherPersonId,
       );
-      const teacherAssignmentIds = new Set(teacherAssignments.map((assignment) => text(assignment.id)));
-      const teacherLinks = scopedLinks.filter((link) => teacherAssignmentIds.has(text(link.assignmentId)));
+      const teacherAssignmentIds = new Set(
+        teacherAssignments.map((assignment) => text(assignment.id)),
+      );
+      const teacherLinks = scopedLinks.filter((link) =>
+        teacherAssignmentIds.has(text(link.assignmentId)),
+      );
       const classIds = unique([
         ...teacherAssignments.map((assignment) =>
-          text(assignment.targetScopeType) === "CLASS" ? text(assignment.targetScopeId) : "",
+          text(assignment.targetScopeType) === "CLASS"
+            ? text(assignment.targetScopeId)
+            : "",
         ),
         ...teacherAssignments.map((assignment) =>
-          text(offeringById.get(text(assignment.classSubjectOfferingId))?.classId),
+          text(
+            offeringById.get(text(assignment.classSubjectOfferingId))?.classId,
+          ),
         ),
         ...teacherLinks.map((link) => text(link.classId)),
       ]);
-      const schoolIds = unique(teacherAssignments.map((assignment) => text(assignment.schoolId)));
+      const schoolIds = unique(
+        teacherAssignments.map((assignment) => text(assignment.schoolId)),
+      );
 
       return {
         teacherPersonId,
         displayName: teacherNames.get(teacherPersonId) || "معلم غير محدد",
         schoolIds,
-        schoolNames: schoolIds.map((schoolId) => schoolNameById.get(schoolId) || "").filter(Boolean),
-        classLabels: unique(classIds.map((classId) => classLabels.get(classId) || "")),
+        schoolNames: schoolIds
+          .map((schoolId) => schoolNameById.get(schoolId) || "")
+          .filter(Boolean),
+        classLabels: unique(
+          classIds.map((classId) => classLabels.get(classId) || ""),
+        ),
         subjectLabels: unique(
           teacherAssignments.map((assignment) =>
-            offeringLabel(offeringById.get(text(assignment.classSubjectOfferingId))),
+            offeringLabel(
+              offeringById.get(text(assignment.classSubjectOfferingId)),
+            ),
           ),
         ),
       };
     })
-    .sort((left, right) => left.displayName.localeCompare(right.displayName, "ar"));
+    .sort((left, right) =>
+      left.displayName.localeCompare(right.displayName, "ar"),
+    );
 }
 
 async function buildTeacherWorkSummaries(params: {
@@ -837,34 +927,94 @@ async function buildTeacherWorkSummaries(params: {
   academicYearId: string;
   period: TeacherWorkPeriod;
 }): Promise<TeacherWorkSummary[]> {
-  const [assignmentRows, linkRows, measurementRows, learningLossRows, noteRows, gamificationRows, homeworkRows, lessonPrepRows, offeringRows] =
-    await Promise.all([
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "teacherAssignments" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "teacherAssignmentClassLinks" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentMeasurementBatches" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentLearningLossPlans" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentNotes" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentGamificationEvents" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentHomeworkAssignments" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "subjectLessonPreps" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "classSubjectOfferings" }),
-    ]);
+  const [
+    assignmentRows,
+    linkRows,
+    measurementRows,
+    learningLossRows,
+    noteRows,
+    gamificationRows,
+    homeworkRows,
+    lessonPrepRows,
+    offeringRows,
+  ] = await Promise.all([
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "teacherAssignments",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "teacherAssignmentClassLinks",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentMeasurementBatches",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentLearningLossPlans",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentNotes",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentGamificationEvents",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentHomeworkAssignments",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "subjectLessonPreps",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "classSubjectOfferings",
+    }),
+  ]);
 
   const now = Date.now();
   const assignments = assignmentRows.filter((assignment) =>
     isActiveAssignment(assignment, now, params.academicYearId),
   );
-  const assignmentIds = new Set(assignments.map((assignment) => text(assignment.id)));
-  const links = linkRows.filter((link) => assignmentIds.has(text(link.assignmentId)));
-  const teacherPersonIds = unique(assignments.map((assignment) => text(assignment.teacherPersonId)));
+  const assignmentIds = new Set(
+    assignments.map((assignment) => text(assignment.id)),
+  );
+  const links = linkRows.filter((link) =>
+    assignmentIds.has(text(link.assignmentId)),
+  );
+  const teacherPersonIds = unique(
+    assignments.map((assignment) => text(assignment.teacherPersonId)),
+  );
   const [teacherNames, classLabels] = await Promise.all([
     loadTeacherNames(params.orgId, teacherPersonIds),
     loadClassLabels({ orgId: params.orgId, assignments, links }),
   ]);
-  const schoolNameById = new Map(params.actor.schools.map((school) => [school.id, school.name]));
-  const offeringById = new Map(offeringRows.map((offering) => [text(offering.id), offering]));
+  const schoolNameById = new Map(
+    params.actor.schools.map((school) => [school.id, school.name]),
+  );
+  const offeringById = new Map(
+    offeringRows.map((offering) => [text(offering.id), offering]),
+  );
   const periodStartAt = periodStart(params.period);
-  const summaries = new Map<string, TeacherWorkSummary & { metrics: Record<TeacherWorkMetricKey, MetricAccumulator> }>();
+  const summaries = new Map<
+    string,
+    TeacherWorkSummary & {
+      metrics: Record<TeacherWorkMetricKey, MetricAccumulator>;
+    }
+  >();
   const hasScopeFor = (rowData: Row) => {
     const offering = offeringById.get(text(rowData.classSubjectOfferingId));
     return canViewTeacherWorkSubject({
@@ -882,28 +1032,44 @@ async function buildTeacherWorkSummaries(params: {
         hasScopeFor(assignment),
     );
     if (!teacherAssignments.length) continue;
-    const teacherAssignmentIds = new Set(teacherAssignments.map((assignment) => text(assignment.id)));
-    const teacherLinks = links.filter((link) => teacherAssignmentIds.has(text(link.assignmentId)));
+    const teacherAssignmentIds = new Set(
+      teacherAssignments.map((assignment) => text(assignment.id)),
+    );
+    const teacherLinks = links.filter((link) =>
+      teacherAssignmentIds.has(text(link.assignmentId)),
+    );
     const classIds = unique([
       ...teacherAssignments.map((assignment) =>
-        text(assignment.targetScopeType) === "CLASS" ? text(assignment.targetScopeId) : "",
+        text(assignment.targetScopeType) === "CLASS"
+          ? text(assignment.targetScopeId)
+          : "",
       ),
       ...teacherAssignments.map((assignment) =>
-        text(offeringById.get(text(assignment.classSubjectOfferingId))?.classId),
+        text(
+          offeringById.get(text(assignment.classSubjectOfferingId))?.classId,
+        ),
       ),
       ...teacherLinks.map((link) => text(link.classId)),
     ]);
-    const schoolIds = unique(teacherAssignments.map((assignment) => text(assignment.schoolId)));
+    const schoolIds = unique(
+      teacherAssignments.map((assignment) => text(assignment.schoolId)),
+    );
 
     summaries.set(teacherPersonId, {
       teacherPersonId,
       displayName: teacherNames.get(teacherPersonId) || "معلم غير محدد",
       schoolIds,
-      schoolNames: schoolIds.map((schoolId) => schoolNameById.get(schoolId) || "").filter(Boolean),
-      classLabels: unique(classIds.map((classId) => classLabels.get(classId) || "")),
+      schoolNames: schoolIds
+        .map((schoolId) => schoolNameById.get(schoolId) || "")
+        .filter(Boolean),
+      classLabels: unique(
+        classIds.map((classId) => classLabels.get(classId) || ""),
+      ),
       subjectLabels: unique(
         teacherAssignments.map((assignment) =>
-          offeringLabel(offeringById.get(text(assignment.classSubjectOfferingId))),
+          offeringLabel(
+            offeringById.get(text(assignment.classSubjectOfferingId)),
+          ),
         ),
       ),
       metrics: emptyMetrics(),
@@ -912,16 +1078,23 @@ async function buildTeacherWorkSummaries(params: {
 
   const ownerSummary = (personId: string) => summaries.get(personId);
   const isCurrentYear = (rowData: Row) =>
-    !params.academicYearId || text(rowData.academicYearId) === params.academicYearId;
+    !params.academicYearId ||
+    text(rowData.academicYearId) === params.academicYearId;
   const labelsFor = (rowData: Row) => ({
     classLabel: classLabels.get(text(rowData.classId)) || "",
-    subjectLabel: offeringLabel(offeringById.get(text(rowData.classSubjectOfferingId))),
+    subjectLabel: offeringLabel(
+      offeringById.get(text(rowData.classSubjectOfferingId)),
+    ),
   });
 
   for (const rowData of measurementRows) {
     if (!isCurrentYear(rowData)) continue;
     if (!hasScopeFor(rowData)) continue;
-    const activityAt = rowActivity(rowData, ["measuredAt", "submittedAt", "createdAt"]);
+    const activityAt = rowActivity(rowData, [
+      "measuredAt",
+      "submittedAt",
+      "createdAt",
+    ]);
     if (!isInPeriod(activityAt, periodStartAt)) continue;
     const summary = ownerSummary(text(rowData.createdByPersonId));
     if (!summary) continue;
@@ -940,7 +1113,11 @@ async function buildTeacherWorkSummaries(params: {
     if (!isInPeriod(activityAt, periodStartAt)) continue;
     const summary = ownerSummary(text(rowData.createdByPersonId));
     if (!summary) continue;
-    addMetric({ metric: summary.metrics.learningLoss, activityAt, ...labelsFor(rowData) });
+    addMetric({
+      metric: summary.metrics.learningLoss,
+      activityAt,
+      ...labelsFor(rowData),
+    });
     if (["ACTIVE", "IN_PROGRESS"].includes(text(rowData.status))) {
       summary.metrics.learningLoss.activeCount =
         (summary.metrics.learningLoss.activeCount ?? 0) + 1;
@@ -967,7 +1144,8 @@ async function buildTeacherWorkSummaries(params: {
   }
 
   for (const rowData of gamificationRows) {
-    if (!isCurrentYear(rowData) || text(rowData.sourceType) !== "MANUAL") continue;
+    if (!isCurrentYear(rowData) || text(rowData.sourceType) !== "MANUAL")
+      continue;
     if (!hasScopeFor(rowData)) continue;
     const activityAt = rowActivity(rowData, ["occurredAt", "createdAt"]);
     if (!isInPeriod(activityAt, periodStartAt)) continue;
@@ -988,26 +1166,54 @@ async function buildTeacherWorkSummaries(params: {
     if (!isInPeriod(activityAt, periodStartAt)) continue;
     const summary = ownerSummary(text(rowData.createdByPersonId));
     if (!summary) continue;
-    addMetric({ metric: summary.metrics.homework, activityAt, ...labelsFor(rowData) });
+    addMetric({
+      metric: summary.metrics.homework,
+      activityAt,
+      ...labelsFor(rowData),
+    });
     const status = text(rowData.status);
-    if (status === "DRAFT") summary.metrics.homework.draftCount = (summary.metrics.homework.draftCount ?? 0) + 1;
-    if (status === "PUBLISHED") summary.metrics.homework.publishedCount = (summary.metrics.homework.publishedCount ?? 0) + 1;
-    if (status === "CLOSED") summary.metrics.homework.closedCount = (summary.metrics.homework.closedCount ?? 0) + 1;
+    if (status === "DRAFT")
+      summary.metrics.homework.draftCount =
+        (summary.metrics.homework.draftCount ?? 0) + 1;
+    if (status === "PUBLISHED")
+      summary.metrics.homework.publishedCount =
+        (summary.metrics.homework.publishedCount ?? 0) + 1;
+    if (status === "CLOSED")
+      summary.metrics.homework.closedCount =
+        (summary.metrics.homework.closedCount ?? 0) + 1;
   }
 
   for (const rowData of lessonPrepRows) {
     if (!isCurrentYear(rowData)) continue;
     if (!hasScopeFor(rowData)) continue;
-    const activityAt = rowActivity(rowData, ["updatedAt", "submittedAt", "approvedAt", "returnedAt", "createdAt"]);
+    const activityAt = rowActivity(rowData, [
+      "updatedAt",
+      "submittedAt",
+      "approvedAt",
+      "returnedAt",
+      "createdAt",
+    ]);
     if (!isInPeriod(activityAt, periodStartAt)) continue;
     const summary = ownerSummary(text(rowData.teacherPersonId));
     if (!summary) continue;
-    addMetric({ metric: summary.metrics.lessonPrep, activityAt, ...labelsFor(rowData) });
+    addMetric({
+      metric: summary.metrics.lessonPrep,
+      activityAt,
+      ...labelsFor(rowData),
+    });
     const status = text(rowData.status);
-    if (status === "DRAFT") summary.metrics.lessonPrep.draftCount = (summary.metrics.lessonPrep.draftCount ?? 0) + 1;
-    if (status === "SUBMITTED") summary.metrics.lessonPrep.submittedCount = (summary.metrics.lessonPrep.submittedCount ?? 0) + 1;
-    if (status === "APPROVED") summary.metrics.lessonPrep.approvedCount = (summary.metrics.lessonPrep.approvedCount ?? 0) + 1;
-    if (status === "RETURNED") summary.metrics.lessonPrep.returnedCount = (summary.metrics.lessonPrep.returnedCount ?? 0) + 1;
+    if (status === "DRAFT")
+      summary.metrics.lessonPrep.draftCount =
+        (summary.metrics.lessonPrep.draftCount ?? 0) + 1;
+    if (status === "SUBMITTED")
+      summary.metrics.lessonPrep.submittedCount =
+        (summary.metrics.lessonPrep.submittedCount ?? 0) + 1;
+    if (status === "APPROVED")
+      summary.metrics.lessonPrep.approvedCount =
+        (summary.metrics.lessonPrep.approvedCount ?? 0) + 1;
+    if (status === "RETURNED")
+      summary.metrics.lessonPrep.returnedCount =
+        (summary.metrics.lessonPrep.returnedCount ?? 0) + 1;
   }
 
   return Array.from(summaries.values())
@@ -1022,7 +1228,9 @@ async function buildTeacherWorkSummaries(params: {
         lessonPrep: metricDto(metrics.lessonPrep),
       },
     }))
-    .sort((left, right) => left.displayName.localeCompare(right.displayName, "ar"));
+    .sort((left, right) =>
+      left.displayName.localeCompare(right.displayName, "ar"),
+    );
 }
 
 async function buildTeacherLessonPrepDetails(params: {
@@ -1032,12 +1240,29 @@ async function buildTeacherLessonPrepDetails(params: {
   period: TeacherWorkPeriod;
   teacherPersonId: string;
 }): Promise<TeacherWorkLessonPrep[]> {
-  const [assignmentRows, linkRows, lessonPrepRows, offeringRows] = await Promise.all([
-    listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "teacherAssignments" }),
-    listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "teacherAssignmentClassLinks" }),
-    listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "subjectLessonPreps" }),
-    listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "classSubjectOfferings" }),
-  ]);
+  const [assignmentRows, linkRows, lessonPrepRows, offeringRows] =
+    await Promise.all([
+      listRowsForSchools({
+        orgId: params.orgId,
+        schoolIds: params.actor.schoolIds,
+        collectionName: "teacherAssignments",
+      }),
+      listRowsForSchools({
+        orgId: params.orgId,
+        schoolIds: params.actor.schoolIds,
+        collectionName: "teacherAssignmentClassLinks",
+      }),
+      listRowsForSchools({
+        orgId: params.orgId,
+        schoolIds: params.actor.schoolIds,
+        collectionName: "subjectLessonPreps",
+      }),
+      listRowsForSchools({
+        orgId: params.orgId,
+        schoolIds: params.actor.schoolIds,
+        collectionName: "classSubjectOfferings",
+      }),
+    ]);
 
   const now = Date.now();
   const assignments = assignmentRows.filter(
@@ -1045,20 +1270,30 @@ async function buildTeacherLessonPrepDetails(params: {
       text(assignment.teacherPersonId) === params.teacherPersonId &&
       isActiveAssignment(assignment, now, params.academicYearId),
   );
-  const assignmentIds = new Set(assignments.map((assignment) => text(assignment.id)));
-  const links = linkRows.filter((link) => assignmentIds.has(text(link.assignmentId)));
+  const assignmentIds = new Set(
+    assignments.map((assignment) => text(assignment.id)),
+  );
+  const links = linkRows.filter((link) =>
+    assignmentIds.has(text(link.assignmentId)),
+  );
   const classLabels = await loadClassLabels({
     orgId: params.orgId,
     assignments,
     links,
   });
-  const offeringById = new Map(offeringRows.map((offering) => [text(offering.id), offering]));
+  const offeringById = new Map(
+    offeringRows.map((offering) => [text(offering.id), offering]),
+  );
   const periodStartAt = periodStart(params.period);
 
   return lessonPrepRows
     .filter((lessonPrep) => {
-      if (text(lessonPrep.teacherPersonId) !== params.teacherPersonId) return false;
-      if (params.academicYearId && text(lessonPrep.academicYearId) !== params.academicYearId) {
+      if (text(lessonPrep.teacherPersonId) !== params.teacherPersonId)
+        return false;
+      if (
+        params.academicYearId &&
+        text(lessonPrep.academicYearId) !== params.academicYearId
+      ) {
         return false;
       }
       if (
@@ -1076,13 +1311,27 @@ async function buildTeacherLessonPrepDetails(params: {
       }
 
       return isInPeriod(
-        rowActivity(lessonPrep, ["updatedAt", "submittedAt", "approvedAt", "returnedAt", "createdAt"]),
+        rowActivity(lessonPrep, [
+          "updatedAt",
+          "submittedAt",
+          "approvedAt",
+          "returnedAt",
+          "createdAt",
+        ]),
         periodStartAt,
       );
     })
     .map((lessonPrep) => {
-      const offering = offeringById.get(text(lessonPrep.classSubjectOfferingId));
-      const activityAt = rowActivity(lessonPrep, ["updatedAt", "submittedAt", "approvedAt", "returnedAt", "createdAt"]);
+      const offering = offeringById.get(
+        text(lessonPrep.classSubjectOfferingId),
+      );
+      const activityAt = rowActivity(lessonPrep, [
+        "updatedAt",
+        "submittedAt",
+        "approvedAt",
+        "returnedAt",
+        "createdAt",
+      ]);
 
       return {
         activityAt,
@@ -1121,17 +1370,57 @@ async function buildTeacherWorkDrillDowns(params: {
   period: TeacherWorkPeriod;
   teacherPersonId: string;
 }): Promise<TeacherWorkDrillDowns> {
-  const [assignmentRows, linkRows, measurementRows, learningLossRows, noteRows, gamificationRows, homeworkRows, offeringRows] =
-    await Promise.all([
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "teacherAssignments" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "teacherAssignmentClassLinks" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentMeasurementBatches" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentLearningLossPlans" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentNotes" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentGamificationEvents" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "studentHomeworkAssignments" }),
-      listRowsForSchools({ orgId: params.orgId, schoolIds: params.actor.schoolIds, collectionName: "classSubjectOfferings" }),
-    ]);
+  const [
+    assignmentRows,
+    linkRows,
+    measurementRows,
+    learningLossRows,
+    noteRows,
+    gamificationRows,
+    homeworkRows,
+    offeringRows,
+  ] = await Promise.all([
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "teacherAssignments",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "teacherAssignmentClassLinks",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentMeasurementBatches",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentLearningLossPlans",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentNotes",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentGamificationEvents",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "studentHomeworkAssignments",
+    }),
+    listRowsForSchools({
+      orgId: params.orgId,
+      schoolIds: params.actor.schoolIds,
+      collectionName: "classSubjectOfferings",
+    }),
+  ]);
 
   const now = Date.now();
   const assignments = assignmentRows.filter(
@@ -1139,14 +1428,20 @@ async function buildTeacherWorkDrillDowns(params: {
       text(assignment.teacherPersonId) === params.teacherPersonId &&
       isActiveAssignment(assignment, now, params.academicYearId),
   );
-  const assignmentIds = new Set(assignments.map((assignment) => text(assignment.id)));
-  const links = linkRows.filter((link) => assignmentIds.has(text(link.assignmentId)));
+  const assignmentIds = new Set(
+    assignments.map((assignment) => text(assignment.id)),
+  );
+  const links = linkRows.filter((link) =>
+    assignmentIds.has(text(link.assignmentId)),
+  );
   const classLabels = await loadClassLabels({
     orgId: params.orgId,
     assignments,
     links,
   });
-  const offeringById = new Map(offeringRows.map((offering) => [text(offering.id), offering]));
+  const offeringById = new Map(
+    offeringRows.map((offering) => [text(offering.id), offering]),
+  );
   const periodStartAt = periodStart(params.period);
   const drillDowns = emptyDrillDowns();
 
@@ -1180,7 +1475,9 @@ async function buildTeacherWorkDrillDowns(params: {
     const activityAt = rowActivity(item.rowData, item.activityFields);
     if (!isInPeriod(activityAt, periodStartAt)) return null;
 
-    const offering = offeringById.get(text(item.rowData.classSubjectOfferingId));
+    const offering = offeringById.get(
+      text(item.rowData.classSubjectOfferingId),
+    );
     return {
       id: text(item.rowData.id),
       title: item.title,
@@ -1217,8 +1514,9 @@ async function buildTeacherWorkDrillDowns(params: {
     orgId: params.orgId,
     lookups: measurementItems.flatMap(({ rowData, studentResults }) =>
       studentResults
-        .filter(({ studentDisplayName, studentId }) =>
-          !hasFriendlyStudentName(studentDisplayName, studentId),
+        .filter(
+          ({ studentDisplayName, studentId }) =>
+            !hasFriendlyStudentName(studentDisplayName, studentId),
         )
         .map(({ studentId }) => ({
           schoolId: text(rowData.schoolId),
@@ -1241,15 +1539,19 @@ async function buildTeacherWorkDrillDowns(params: {
         targetCount: numberValue(rowData.targetCount),
         completedCount: numberValue(rowData.completedCount),
         missingCount: numberValue(rowData.missingCount),
-        studentResults: studentResults.map(({ studentId, studentDisplayName, ...result }) => ({
-          ...result,
-          studentDisplayName:
-            (hasFriendlyStudentName(studentDisplayName, studentId)
-              ? studentDisplayName
-              : "") ||
-            measurementStudentNames.get(`${text(rowData.schoolId)}:${studentId}`) ||
-            "غير محدد",
-        })),
+        studentResults: studentResults.map(
+          ({ studentId, studentDisplayName, ...result }) => ({
+            ...result,
+            studentDisplayName:
+              (hasFriendlyStudentName(studentDisplayName, studentId)
+                ? studentDisplayName
+                : "") ||
+              measurementStudentNames.get(
+                `${text(rowData.schoolId)}:${studentId}`,
+              ) ||
+              "غير محدد",
+          }),
+        ),
       },
     });
   }
@@ -1416,7 +1718,9 @@ async function buildTeacherWorkDrillDowns(params: {
         dueAt: numberValue(rowData.dueAt),
         closedAt: numberValue(rowData.closedAt),
         maxScore: numberValue(rowData.maxScore),
-        questionCount: Array.isArray(rowData.questions) ? rowData.questions.length : null,
+        questionCount: Array.isArray(rowData.questions)
+          ? rowData.questions.length
+          : null,
         targetCount: numberValue(rowData.targetCount),
         submittedCount: numberValue(rowData.submittedCount),
         gradedCount: numberValue(rowData.gradedCount),
@@ -1426,7 +1730,9 @@ async function buildTeacherWorkDrillDowns(params: {
   }
 
   for (const key of Object.keys(drillDowns) as TeacherWorkDrillDownKey[]) {
-    drillDowns[key].sort((left, right) => (right.activityAt ?? 0) - (left.activityAt ?? 0));
+    drillDowns[key].sort(
+      (left, right) => (right.activityAt ?? 0) - (left.activityAt ?? 0),
+    );
   }
 
   return drillDowns;
@@ -1437,7 +1743,10 @@ async function getTeacherWork(params: {
   input: Row;
 }): Promise<TeacherWorkResponse> {
   const orgId = requireId(params.input.orgId, "orgId");
-  const academicYearId = optionalId(params.input.academicYearId, "academicYearId");
+  const academicYearId = optionalId(
+    params.input.academicYearId,
+    "academicYearId",
+  );
   const period = getPeriod(params.input.period);
   const actor = await resolveActor({ orgId, uid: params.uid });
   const teachers = await buildTeacherWorkSummaries({
@@ -1455,7 +1764,10 @@ async function getTeacherWorkDirectory(params: {
   input: Row;
 }): Promise<TeacherWorkDirectoryResponse> {
   const orgId = requireId(params.input.orgId, "orgId");
-  const academicYearId = optionalId(params.input.academicYearId, "academicYearId");
+  const academicYearId = optionalId(
+    params.input.academicYearId,
+    "academicYearId",
+  );
   const actor = await resolveActor({ orgId, uid: params.uid });
   const teachers = await buildTeacherWorkDirectory({
     orgId,
@@ -1467,7 +1779,12 @@ async function getTeacherWorkDirectory(params: {
 }
 
 export const getTeacherWorkOverview = onCall(
-  { region: REGION, cors: WEB_STAFF_CORS_ORIGINS, invoker: "public", memory: "512MiB" },
+  {
+    region: REGION,
+    cors: WEB_STAFF_CORS_ORIGINS,
+    invoker: "public",
+    memory: "512MiB",
+  },
   async (request): Promise<TeacherWorkDirectoryResponse> => {
     if (!request.auth?.uid) {
       throw new HttpsError("unauthenticated", "Authentication is required.");
@@ -1481,7 +1798,12 @@ export const getTeacherWorkOverview = onCall(
 );
 
 export const getTeacherWorkReport = onCall(
-  { region: REGION, cors: WEB_STAFF_CORS_ORIGINS, invoker: "public", memory: "512MiB" },
+  {
+    region: REGION,
+    cors: WEB_STAFF_CORS_ORIGINS,
+    invoker: "public",
+    memory: "1GiB",
+  },
   async (request): Promise<TeacherWorkResponse> => {
     if (!request.auth?.uid) {
       throw new HttpsError("unauthenticated", "Authentication is required.");
@@ -1495,8 +1817,15 @@ export const getTeacherWorkReport = onCall(
 );
 
 export const getTeacherWorkDetail = onCall(
-  { region: REGION, cors: WEB_STAFF_CORS_ORIGINS, invoker: "public", memory: "512MiB" },
-  async (request): Promise<{
+  {
+    region: REGION,
+    cors: WEB_STAFF_CORS_ORIGINS,
+    invoker: "public",
+    memory: "1GiB",
+  },
+  async (
+    request,
+  ): Promise<{
     academicYearId: string;
     period: TeacherWorkPeriod;
     teacher: TeacherWorkSummary;
@@ -1515,7 +1844,10 @@ export const getTeacherWorkDetail = onCall(
     );
 
     if (!teacher) {
-      throw new HttpsError("not-found", "Teacher is not available in your school scope.");
+      throw new HttpsError(
+        "not-found",
+        "Teacher is not available in your school scope.",
+      );
     }
 
     const orgId = requireId(input.orgId, "orgId");
@@ -1546,7 +1878,12 @@ export const getTeacherWorkDetail = onCall(
 );
 
 export const getTeacherWorkMeasurementDetail = onCall(
-  { region: REGION, cors: WEB_STAFF_CORS_ORIGINS, invoker: "public", memory: "512MiB" },
+  {
+    region: REGION,
+    cors: WEB_STAFF_CORS_ORIGINS,
+    invoker: "public",
+    memory: "512MiB",
+  },
   async (request): Promise<TeacherWorkMeasurementDetail> => {
     if (!request.auth?.uid) {
       throw new HttpsError("unauthenticated", "Authentication is required.");
@@ -1555,7 +1892,10 @@ export const getTeacherWorkMeasurementDetail = onCall(
     const input = row(request.data);
     const orgId = requireId(input.orgId, "orgId");
     const teacherPersonId = requireId(input.teacherPersonId, "teacherPersonId");
-    const measurementBatchId = requireId(input.measurementBatchId, "measurementBatchId");
+    const measurementBatchId = requireId(
+      input.measurementBatchId,
+      "measurementBatchId",
+    );
     const academicYearId = optionalId(input.academicYearId, "academicYearId");
     const actor = await resolveActor({ orgId, uid: request.auth.uid });
     const snapshot = await getFirestore()
@@ -1568,7 +1908,10 @@ export const getTeacherWorkMeasurementDetail = onCall(
 
     const batch = row(snapshot.data());
     if (text(batch.createdByPersonId) !== teacherPersonId) {
-      throw new HttpsError("permission-denied", "Measurement batch access denied.");
+      throw new HttpsError(
+        "permission-denied",
+        "Measurement batch access denied.",
+      );
     }
     if (academicYearId && text(batch.academicYearId) !== academicYearId) {
       throw new HttpsError("not-found", "Measurement batch was not found.");
@@ -1582,30 +1925,46 @@ export const getTeacherWorkMeasurementDetail = onCall(
         subjectKey: subjectKeyFor(batch),
       })
     ) {
-      throw new HttpsError("permission-denied", "Measurement batch access denied.");
+      throw new HttpsError(
+        "permission-denied",
+        "Measurement batch access denied.",
+      );
     }
 
-    const sourceRows = Array.isArray(batch.studentRows) ? batch.studentRows : [];
+    const sourceRows = Array.isArray(batch.studentRows)
+      ? batch.studentRows
+      : [];
     const studentSources = sourceRows.flatMap((source) => {
       const student = row(source);
       const studentId = text(student.studentId);
       if (!studentId) return [];
-      return [{
-        studentId,
-        studentDisplayName: text(student.studentDisplayName),
-        status: text(student.status) || "PENDING",
-        score: numberValue(student.score),
-        maxScore: numberValue(student.maxScore),
-        level: text(student.level),
-        valueText: text(student.valueText),
-        itemScores: measurementItemScores(student.itemScores),
-      }];
+      return [
+        {
+          studentId,
+          studentDisplayName: text(student.studentDisplayName),
+          status: text(student.status) || "PENDING",
+          score: numberValue(student.score),
+          maxScore: numberValue(student.maxScore),
+          level: text(student.level),
+          valueText: text(student.valueText),
+          itemScores: measurementItemScores(student.itemScores),
+        },
+      ];
     });
     const studentNames = await loadMeasurementStudentNames({
       orgId,
       lookups: studentSources
-        .filter((student) => !hasFriendlyStudentName(student.studentDisplayName, student.studentId))
-        .map((student) => ({ schoolId: text(batch.schoolId), studentId: student.studentId })),
+        .filter(
+          (student) =>
+            !hasFriendlyStudentName(
+              student.studentDisplayName,
+              student.studentId,
+            ),
+        )
+        .map((student) => ({
+          schoolId: text(batch.schoolId),
+          studentId: student.studentId,
+        })),
     });
 
     return {

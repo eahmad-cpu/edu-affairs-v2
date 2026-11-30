@@ -19,16 +19,18 @@ class GuardianActivityQuestion {
 }
 
 class GuardianActivityStudent {
-  const GuardianActivityStudent({required this.id, required this.name, required this.status, required this.canRegister, required this.wouldWaitlist, required this.result});
+  const GuardianActivityStudent({required this.id, required this.name, required this.status, required this.attendanceStatus, required this.canRegister, required this.wouldWaitlist, required this.result});
   final String id;
   final String name;
   final String status;
+  final String attendanceStatus;
   final bool canRegister;
   final bool wouldWaitlist;
   final Map<String, dynamic>? result;
 
   factory GuardianActivityStudent.fromMap(Map<String, dynamic> data) => GuardianActivityStudent(
     id: _text(data['studentId']), name: _text(data['studentName']), status: _text(data['registrationStatus']),
+    attendanceStatus: _text(data['attendanceStatus']),
     canRegister: data['canRegister'] == true, wouldWaitlist: data['wouldWaitlist'] == true,
     result: data['result'] is Map ? Map<String, dynamic>.from(data['result'] as Map) : null,
   );
@@ -66,6 +68,18 @@ class GuardianActivity {
 class GuardianActivitiesService {
   GuardianActivitiesService({FirebaseFunctions? functions}) : _functions = functions ?? FirebaseFunctions.instanceFor(region: 'me-central2');
   final FirebaseFunctions _functions;
+
+  Future<Uri> certificateUrl(GuardianActivity activity, GuardianActivityStudent student) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) throw StateError('لم يتم تسجيل الدخول.');
+    final response = await _functions.httpsCallable('getMyGuardianActivityCertificate').call({'orgId': activity.orgId, 'activityId': activity.id, 'studentId': student.id});
+    if (FirebaseAuth.instance.currentUser?.uid != uid) throw StateError('تغير الحساب.');
+    final data = response.data;
+    final url = data is Map ? data['url'] : null;
+    final uri = url is String ? Uri.tryParse(url) : null;
+    if (uri == null || uri.scheme != 'https') throw const FormatException('رابط الشهادة غير صالح.');
+    return uri;
+  }
 
   Future<List<GuardianActivity>> loadActivities() async {
     final initialUid = FirebaseAuth.instance.currentUser?.uid;

@@ -21,6 +21,7 @@ import { db } from "@/lib/firebase";
 import { getFriendlyClassTitle } from "@/lib/class-presentation";
 import { getEffectiveMeasurementRows } from "@/lib/measurement-compensation";
 import { calculateMeasurementClassSummary } from "@/lib/measurement-class-summary";
+import { getMeasurementSummaryGradeOverride } from "@/lib/measurement-grade-override";
 import {
   calculateKgWeightedMeasurementSummary,
   getKgEvaluatorRoleLabel,
@@ -188,15 +189,16 @@ function isTemplateExpectedForClass(params: {
   subjectKey: KgMeasurementSubject;
   academicYearId: string;
   termId: string;
+  gradeId?: string;
 }) {
-  const { template, classInfo, subjectKey, academicYearId, termId } = params;
+  const { template, classInfo, subjectKey, academicYearId, termId, gradeId } = params;
 
   return (
     template.isActive !== false &&
     template.schoolType === "KG" &&
     template.subjectKey === subjectKey &&
     Boolean(classInfo.gradeId) &&
-    template.gradeId === classInfo.gradeId &&
+    template.gradeId === (gradeId ?? classInfo.gradeId) &&
     (!template.schoolId?.trim() || template.schoolId === classInfo.schoolId) &&
     template.academicYearId === academicYearId &&
     Boolean(template.applicableTermIds?.includes(termId)) &&
@@ -584,7 +586,7 @@ export default function StaffKgMeasurementSummaryPage() {
 
       for (const subjectKey of KG_MEASUREMENT_SUBJECTS) {
         const contextKey = getContextKey(classKey, subjectKey);
-        const expectedTemplates = templates
+        let expectedTemplates = templates
           .filter((template) =>
             isTemplateExpectedForClass({
               template,
@@ -599,6 +601,56 @@ export default function StaffKgMeasurementSummaryPage() {
               (left.order ?? 0) - (right.order ?? 0) ||
               (left.title ?? "").localeCompare(right.title ?? "", "ar"),
           );
+
+        const overrideGrade = getMeasurementSummaryGradeOverride({
+          schoolId: classInfo.schoolId,
+          classId: classInfo.id,
+          classGradeId: classInfo.gradeId,
+          academicYearId: currentTerm.academicYearId,
+          termId: currentTerm.id,
+          subjectKey,
+        });
+        if (overrideGrade) {
+          const candidates = templates.filter((template) =>
+            template.evaluatorRoleKey === "KG_TEACHER" &&
+            isTemplateExpectedForClass({
+              template, classInfo, subjectKey,
+              academicYearId: currentTerm.academicYearId,
+              termId: currentTerm.id,
+              gradeId: template.gradeId === classInfo.gradeId ? classInfo.gradeId : overrideGrade,
+            }),
+          );
+          const selectedSlots = new Map<number, KgAssessmentTemplate>();
+          const latestForTemplate = (template: KgAssessmentTemplate) =>
+            batches.filter((batch) =>
+              batch.status === "SUBMITTED" && batch.isCompensationBatch !== true &&
+              getClassKey(batch) === classKey && batch.subjectKey === subjectKey &&
+              batch.academicYearId === currentTerm.academicYearId &&
+              batch.termId === currentTerm.id && batch.templateId === template.id,
+            ).sort((left, right) =>
+              getBatchTimestamp(right) - getBatchTimestamp(left) || right.id.localeCompare(left.id),
+            )[0];
+
+          for (const template of candidates) {
+            const match = /(?:^|[-_])assessment[-_]([1-4])$/i.exec(template.id);
+            if (!match) continue;
+            const slot = Number(match[1]);
+            if (template.gradeId !== (slot === 1 ? classInfo.gradeId : overrideGrade)) continue;
+            const existing = selectedSlots.get(slot);
+            const batch = latestForTemplate(template);
+            const previousBatch = existing ? latestForTemplate(existing) : undefined;
+            if (!existing || (batch && !previousBatch) ||
+              (batch && previousBatch && (getBatchTimestamp(batch) > getBatchTimestamp(previousBatch) ||
+                (getBatchTimestamp(batch) === getBatchTimestamp(previousBatch) && batch.id > previousBatch.id))) ||
+              (!batch && !previousBatch && template.id < existing.id)) {
+              selectedSlots.set(slot, template);
+            }
+          }
+          expectedTemplates = [
+            ...expectedTemplates.filter((template) => template.evaluatorRoleKey !== "KG_TEACHER"),
+            ...[...selectedSlots.entries()].sort(([left], [right]) => left - right).map(([, template]) => template),
+          ];
+        }
 
         expectedTemplatesByContext.set(contextKey, expectedTemplates);
         contexts.push({ classInfo, classKey, subjectKey });
